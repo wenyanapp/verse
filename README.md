@@ -10,7 +10,26 @@ Live: https://wenyanapp.github.io/verse/
 
 - **Music**: the open [Audius](https://audius.co) catalog through its public,
   keyless API (`api.audius.co`, CORS-open, 320 kbps MP3 streams).
+- **Bilibili**: video search and playback through `relay/` (see Backend).
+  Multi-part videos open as albums. Audio streams straight from Bilibili's CDN
+  with no Referer (hence `<meta name="referrer" content="no-referrer">`).
 - **Lyrics**: [LRCLIB](https://lrclib.net), synced LRC when available.
+
+## Backend
+
+The app is private: it opens only after a GitHub sign-in by an allowed
+account (ids in `worker/wrangler.jsonc` and `relay/verse_relay.py`).
+
+- `worker/` (Cloudflare, `verse-api.uenian33.workers.dev`): GitHub OAuth
+  Device Flow. The GitHub token is the session; nothing is stored server-side.
+  Deploy with `npx wrangler deploy` from `worker/`.
+- `relay/` (office PC, user service `verse-relay`): the Bilibili API.
+  Bilibili answers every Cloudflare IP with HTTP 412, so this runs where it is
+  accepted, bound to the Tailscale address with a `tailscale cert`
+  certificate: `https://<office-pc>.ts.net:8790`, tailnet only. It checks the
+  same GitHub token itself. Installed at `~/.local/share/verse-relay/` with
+  the unit in `~/.config/systemd/user/`. (`tailscale serve` is not used: the
+  existing serve config there can only be changed by root.)
 
 ## Layout
 
@@ -25,6 +44,9 @@ Plain ES modules, no build step.
 | `js/library.js` | favourites, playlists, saved items, downloads, history |
 | `js/db.js` | IndexedDB (`verse1`; never rename it, see the comment there) |
 | `js/api.js` | Audius + LRCLIB clients and normalisation |
+| `js/bili.js` | Bilibili client (via the relay), parts → album tracks |
+| `js/auth.js` | GitHub Device Flow sign-in, authenticated backend fetch |
+| `js/config.js` | Worker and relay URLs |
 | `sw.js` | shell precache, catalog network-first, artwork cache-first |
 
 ## Deploy

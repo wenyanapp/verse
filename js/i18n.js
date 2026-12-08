@@ -41,6 +41,14 @@ const en = {
   by: 'by', more: 'More', editPlaylist: 'Edit Playlist', addSongs: 'Add Songs', remove: 'Remove',
   sortTitle: 'Title', sortArtist: 'Artist', sortRecent: 'Recently Added', retry: 'Try Again',
   networkError: 'Couldn’t load. Check your connection.',
+  bilibili: 'Bilibili', searchBiliPlaceholder: 'Search Bilibili videos', goToVideo: 'Go to Video',
+  openAlbum: (n) => `Open All ${n} Parts`, signOut: 'Sign Out',
+  relayOff: 'Turn On Tailscale', relayOffHint: 'Bilibili goes through your office PC, which is reachable only over Tailscale.',
+  signinLead: 'Your private music player. Sign in with your GitHub account to continue.',
+  signinGithub: 'Sign in with GitHub', signinEnterCode: 'On GitHub, enter this code:',
+  signinCopyOpen: 'Copy Code & Open GitHub', signinWaiting: 'Waiting for GitHub…',
+  signinFailed: 'Sign-in failed. Try again.', signinExpired: 'The code expired. Try again.',
+  signinOffline: 'Connect to the internet to sign in.', signinNotAllowed: (u) => `${u} is not allowed to use this app.`,
 };
 
 const zh = {
@@ -84,6 +92,14 @@ const zh = {
   by: '', more: '更多', editPlaylist: '编辑歌单', addSongs: '添加歌曲', remove: '移除',
   sortTitle: '标题', sortArtist: '艺人', sortRecent: '最近添加', retry: '重试',
   networkError: '载入失败，请检查网络连接。',
+  bilibili: '哔哩哔哩', searchBiliPlaceholder: '搜索 B 站视频', goToVideo: '前往视频',
+  openAlbum: (n) => `打开全部 ${n} 个分P`, signOut: '退出登录',
+  relayOff: '请开启 Tailscale', relayOffHint: 'B 站内容经由办公室电脑中转，只能通过 Tailscale 访问。',
+  signinLead: '你的私人音乐播放器。请用 GitHub 账号登录。',
+  signinGithub: '使用 GitHub 登录', signinEnterCode: '在 GitHub 页面输入这个代码：',
+  signinCopyOpen: '复制代码并打开 GitHub', signinWaiting: '正在等待 GitHub 确认…',
+  signinFailed: '登录失败，请重试。', signinExpired: '代码已过期，请重试。',
+  signinOffline: '请联网后再登录。', signinNotAllowed: (u) => `${u} 无权使用这个应用。`,
 };
 
 export const lang = /^zh/i.test(navigator.language) ? 'zh' : 'en';

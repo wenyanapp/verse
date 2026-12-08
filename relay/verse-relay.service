@@ -1,0 +1,14 @@
+[Unit]
+Description=Verse relay (Bilibili API for the Verse music app, tailnet only)
+After=network-online.target tailscaled.service
+
+[Service]
+# The Tailscale address: reachable only from devices on the tailnet.
+Environment=VERSE_RELAY_HOST=100.82.152.68
+Environment=VERSE_RELAY_TLS_DOMAIN=wenyan-hp-z2-tower-g9-workstation-desktop-pc.taildce260.ts.net
+ExecStart=/usr/bin/python3 -u %h/.local/share/verse-relay/verse_relay.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

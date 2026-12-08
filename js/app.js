@@ -9,6 +9,7 @@ import * as P from './player.js';
 import * as V from './views.js';
 import { initNowPlaying, open as openNowPlaying, close as closeNowPlaying, isNowPlayingOpen } from './nowplaying.js';
 import { h, esc, toast, closeMenu } from './ui.js';
+import { loadSession, signInScreen, api as backend, bus as authBus } from './auth.js';
 
 const app = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
@@ -20,6 +21,7 @@ const VIEWS = {
   chart: V.chart, collection: V.collection, artist: V.artist, trackList: V.trackList,
   libSongs: V.libSongs, favorites: V.favorites, history: V.history, downloads: V.downloads,
   libPlaylists: V.libPlaylists, libAlbums: V.libAlbums, libArtists: V.libArtists, localPlaylist: V.localPlaylist,
+  biliAlbum: V.biliAlbum,
 };
 
 const TABS = [
@@ -286,6 +288,17 @@ function updateBanner(worker) {
 // ---- Boot --------------------------------------------------------------------------------------------
 
 async function boot() {
+  // Nothing renders until a permitted GitHub account has signed in. A saved
+  // session is trusted offline and re-checked with the Worker when online.
+  registerSW();
+  if (!(await loadSession())) await signInScreen();
+  authBus.addEventListener('signedout', async () => {
+    P.pause();
+    await signInScreen();
+    location.reload();
+  });
+  if (navigator.onLine) backend('/auth/me').catch(() => {});
+
   await initLibrary();
   for (const id of ['home', 'browse', 'library', 'search']) {
     stacks[id] = [];
@@ -296,7 +309,6 @@ async function boot() {
   await Promise.all(['home', 'browse', 'library', 'search'].map((id) => nav.push(id, {}, { tab: id, animate: false })));
   installHint();
   P.restore().catch(() => {});
-  registerSW();
 
   addEventListener('offline', () => { app.classList.add('is-offline'); toast(t('offline'), 'offline'); });
   addEventListener('online', () => { app.classList.remove('is-offline'); nav.refreshRoots(); });

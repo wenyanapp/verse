@@ -6,6 +6,8 @@ import { icon } from './icons.js';
 import { t, genreName } from './i18n.js';
 import * as lib from './library.js';
 import * as P from './player.js';
+import * as bili from './bili.js';
+import { currentUser, signOut } from './auth.js';
 import {
   h, esc, art, trackRow, bindTracks, card, shelf, emptyState, skeletonRows, skeletonShelf,
   fmtTotal, fmtCount, fmtBytes, year, menu, toast, newPlaylistSheet, playlistCover, sheet, hydrateLocalArt,
@@ -18,14 +20,17 @@ function offlineBanner() {
   return emptyState('offline', t('offline'), t('offlineHint'));
 }
 
-function errorState(retry) {
+function errorState(retry, e) {
+  if (e?.code === 'relay_unreachable') return emptyState('offline', t('relayOff'), t('relayOffHint'), { label: t('retry'), fn: retry });
   return emptyState('offline', t('networkError'), '', { label: t('retry'), fn: retry });
 }
+
+const failToast = (e) => toast(e?.code === 'relay_unreachable' ? t('relayOff') : t('loadFailed'), 'offline');
 
 async function guarded(page, fn) {
   try { await fn(); } catch (e) {
     console.warn(e);
-    page.body.replaceChildren(navigator.onLine ? errorState(() => location.reload()) : offlineBanner());
+    page.body.replaceChildren(navigator.onLine ? errorState(() => location.reload(), e) : offlineBanner());
   }
 }
 
@@ -198,6 +203,7 @@ function playButtons(getTracks) {
 // ---- Collection (remote album / playlist) ----------------------------------------------------------------
 
 export async function collection(page, p, nav) {
+  if (String(p.id).startsWith('bv:')) return biliAlbum(page, { bvid: p.id.slice(3), item: p.item }, nav);
   const body = page.body;
   page.compact(p.item?.title || '');
   body.innerHTML = `<div class="detail-hero">${skeletonShelf(1)}</div>${skeletonRows(8)}`;
@@ -320,7 +326,15 @@ export async function trackList(page, p, nav) {
 
 export async function library(page, _p, nav) {
   page.large(t('library'));
-  page.setActions([{ icon: 'plus', action: () => newPlaylistSheet([], (pl) => nav.push('localPlaylist', { id: pl.id })) }]);
+  page.setActions([
+    { icon: 'plus', action: () => newPlaylistSheet([], (pl) => nav.push('localPlaylist', { id: pl.id })) },
+    { icon: 'person', action: (b) => {
+      const u = currentUser();
+      menu(b, [[{ label: t('signOut'), icon: 'close', destructive: true, action: () => signOut() }]], {
+        header: `<div class="menu-head">${u?.avatar ? `<img class="avatar" src="${esc(u.avatar)}" alt="">` : ''}<div><div class="menu-head-t">${esc(u?.name || '')}</div><div class="menu-head-s">@${esc(u?.login || '')}</div></div></div>`,
+      });
+    } },
+  ]);
   const body = page.body;
 
   const render = async () => {
@@ -624,7 +638,22 @@ export function reorderable(list, onMove) {
 export async function search(page, _p, nav) {
   page.large(t('search'));
   const body = page.body;
-  const bar = h(`<div class="searchbar"><div class="search-field">${icon('search')}<input type="search" placeholder="${esc(t('searchPlaceholder'))}" autocomplete="off" autocorrect="off" enterkeyhint="search"><button class="search-clear" hidden>${icon('close')}</button></div></div>`);
+  const bar = h(`<div class="searchbar"><div class="search-field">${icon('search')}<input type="search" placeholder="${esc(t('searchPlaceholder'))}" autocomplete="off" autocorrect="off" enterkeyhint="search"><button class="search-clear" hidden>${icon('close')}</button></div>
+    <div class="segmented" role="tablist"><button data-src="audius">Audius</button><button data-src="bili">${esc(t('bilibili'))}</button><i class="seg-thumb"></i></div></div>`);
+  const { db } = await import('./db.js');
+  let source = await db.kvGet('searchSource', 'audius');
+  const seg = bar.querySelector('.segmented');
+  const syncSeg = () => {
+    seg.dataset.on = source;
+    seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.src === source));
+    bar.querySelector('input').placeholder = source === 'bili' ? t('searchBiliPlaceholder') : t('searchPlaceholder');
+  };
+  syncSeg();
+  seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.dataset.src === source) return;
+    source = b.dataset.src; db.kvSet('searchSource', source); syncSeg(); run();
+  });
   const results = h(`<div class="search-results"></div>`);
   page.header.appendChild(bar);
   body.appendChild(results);
@@ -666,6 +695,7 @@ export async function search(page, _p, nav) {
     const my = ++seq;
     if (!navigator.onLine) { results.replaceChildren(offlineBanner()); return; }
     results.innerHTML = skeletonRows(6);
+    if (source === 'bili') return runBili(q, my);
     let r;
     try { r = await api.search(q); } catch { if (my === seq) results.replaceChildren(errorState(run)); return; }
     if (my !== seq) return;
@@ -706,9 +736,106 @@ export async function search(page, _p, nav) {
     results.replaceChildren(frag);
   };
 
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 300); });
+  // Bilibili search: videos as rows; a multi-part video opens as an album.
+  const runBili = async (q, my) => {
+    let list;
+    try { list = await bili.search(q); } catch (e) { if (my === seq) results.replaceChildren(errorState(run, e)); return; }
+    if (my !== seq) return;
+    if (!list.length) return results.replaceChildren(emptyState('search', t('noResults'), t('noResultsFor', q)));
+    const el = h(`<div class="list videos">${list.map((v, i) => `<div class="row video" data-i="${i}">
+      <div class="row-thumb">${art(v.art && { s: v.pic + '@320w_200h_1c.jpg', m: v.pic + '@320w_200h_1c.jpg' }, 's')}<span class="thumb-dur">${esc(fmtClock(v.duration))}</span></div>
+      <div class="row-main"><div class="row-title two">${esc(v.title)}</div><div class="row-sub">${esc(v.author)} · ${esc(fmtCount(v.plays || 0))}</div></div>
+      <button class="row-more" data-act="more">${icon('more')}</button></div>`).join('')}</div>`);
+    results.replaceChildren(h(`<header class="shelf-head"><h2>${esc(t('bilibili'))}</h2></header>`), el);
+    const openVideo = async (v, row) => {
+      row?.classList.add('busy');
+      try {
+        const d = await bili.view(v.bvid);
+        if (d.tracks.length > 1) nav.push('biliAlbum', { bvid: v.bvid });
+        else P.playList(d.tracks, 0);
+      } catch (e) { failToast(e); }
+      row?.classList.remove('busy');
+    };
+    const videoMenu = async (anchor, v) => {
+      let d;
+      try { d = await bili.view(v.bvid); } catch (e) { return failToast(e); }
+      const tracks = d.tracks;
+      const multi = tracks.length > 1;
+      menu(anchor, [[
+        { label: t('playNext'), icon: 'playNext', action: () => { P.playNext(tracks); toast(t('willPlayNext'), 'playNext'); } },
+        { label: t('playLast'), icon: 'playLast', action: () => { P.playLater(tracks); toast(t('willPlayLast'), 'playLast'); } },
+      ], [
+        { label: t('addToPlaylist'), icon: 'addToList', action: () => addToPlaylistSheet(tracks) },
+        multi
+          ? { label: t('addToLibrary'), icon: 'plus', action: () => lib.toggleSaved(`pl:${d.album.id}`, d.album) }
+          : { label: lib.isLiked(tracks[0].id) ? t('unfavorite') : t('favorite'), icon: 'heart', action: () => lib.toggleLike(tracks[0]) },
+        { label: t('download'), icon: 'download', action: () => { tracks.forEach((x) => lib.download(x)); toast(t('downloading'), 'download'); } },
+      ], [
+        multi ? { label: t('openAlbum', tracks.length), icon: 'album', action: () => nav.push('biliAlbum', { bvid: v.bvid }) } : null,
+      ]], { header: `<div class="menu-head">${art(v.art, 's')}<div><div class="menu-head-t">${esc(v.title)}</div><div class="menu-head-s">${esc(v.author)}${multi ? ' · ' + esc(t('songsN', tracks.length)) : ''}</div></div></div>` });
+    };
+    el.addEventListener('click', (e) => {
+      const row = e.target.closest('.row.video');
+      if (!row || e.defaultPrevented) return;
+      const v = list[+row.dataset.i];
+      pushRecent(q);
+      if (e.target.closest('[data-act="more"]')) videoMenu(e.target.closest('[data-act="more"]'), v);
+      else openVideo(v, row);
+    });
+    onLongPress(el, '.row.video', (row) => videoMenu(row, list[+row.dataset.i]));
+  };
+
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, source === 'bili' ? 550 : 300); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { input.blur(); clearTimeout(timer); run(); const q = input.value.trim(); if (q) pushRecent(q); } });
   clear.addEventListener('click', () => { input.value = ''; run(); input.focus(); });
   page.onShow = () => { if (!input.value) idle(); };
   await idle();
+}
+
+// ---- Bilibili album (a multi-part video) ----------------------------------------------------
+
+const fmtClock = (s) => {
+  s = Math.round(s || 0);
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+};
+
+export async function biliAlbum(page, p, nav) {
+  const body = page.body;
+  page.compact(p.item?.title || '');
+  body.innerHTML = `<div class="detail-hero">${skeletonShelf(1)}</div>${skeletonRows(8)}`;
+  await guarded(page, async () => {
+    const { album, tracks, video } = await bili.view(p.bvid);
+    page.setTitle(album.title);
+    const key = `pl:${album.id}`;
+    const total = tracks.reduce((s, x) => s + x.duration, 0);
+    body.innerHTML = '';
+    const hero = h(`<header class="detail-hero">
+      ${art(album.art, 'l', { cls: 'hero-art' })}
+      <h1 class="hero-title">${esc(album.title)}</h1>
+      <div class="hero-artist accent">${esc(album.artist)}</div>
+      <div class="hero-meta">${esc([t('bilibili'), year(album.released)].filter(Boolean).join(' · '))}</div>
+    </header>`);
+    body.append(hero, playButtons(() => tracks));
+    if (video.desc && video.desc !== '-') body.appendChild(h(`<p class="hero-desc">${esc(video.desc)}</p>`));
+    const multi = tracks.length > 1;
+    const list = h(`<div class="list ${multi ? 'numbered' : ''}">${tracks.map((tr, i) => trackRow(tr, i, { num: multi, showArt: !multi, sub: tr.artist === album.artist ? '' : tr.artist })).join('')}</div>`);
+    bindTracks(list, () => tracks, { nav });
+    body.append(list, h(`<p class="list-foot">${esc(t('songsN', tracks.length))}, ${esc(fmtTotal(total))}</p>`));
+
+    page.setActions([
+      { icon: lib.isSaved(key) ? 'downloaded' : 'plus', action: async (b) => {
+        const on = await lib.toggleSaved(key, album);
+        b.innerHTML = icon(on ? 'downloaded' : 'plus');
+        toast(on ? t('addToLibrary') : t('removeFromLibrary'), on ? 'downloaded' : 'minusCircle');
+      } },
+      { icon: 'more', action: (b) => menu(b, [[
+        { label: t('playNext'), icon: 'playNext', action: () => P.playNext(tracks) },
+        { label: t('playLast'), icon: 'playLast', action: () => P.playLater(tracks) },
+      ], [
+        { label: t('addToPlaylist'), icon: 'addToList', action: () => addToPlaylistSheet(tracks) },
+        { label: t('download'), icon: 'download', action: () => { tracks.forEach((x) => lib.download(x)); toast(t('downloading'), 'download'); } },
+      ]]) },
+    ]);
+  });
 }

@@ -125,6 +125,7 @@ export function initNowPlaying(navigator_) {
   np.querySelector('.np-artist').addEventListener('click', () => {
     const tr = P.current();
     if (tr?.artistId) { close(); nav.push('artist', { id: tr.artistId, name: tr.artist }); }
+    else if (tr?.src === 'bili') { close(); nav.push('biliAlbum', { bvid: tr.bvid }); }
   });
   const favFn = async () => {
     const tr = P.current(); if (!tr) return;
@@ -156,7 +157,7 @@ export function initNowPlaying(navigator_) {
   P.player.addEventListener('state', onState);
   P.player.addEventListener('time', onTime);
   P.player.addEventListener('queue', () => { if (mode === 'queue') renderQueue(); });
-  P.player.addEventListener('error', (e) => toast(e.detail.reason === 'offline' ? t('offlineUnavailable') : t('loadFailed'), 'offline'));
+  P.player.addEventListener('error', (e) => toast(t({ offline: 'offlineUnavailable', relay: 'relayOff' }[e.detail.reason] || 'loadFailed'), 'offline'));
   lib.bus.addEventListener('change', (e) => { if (e.detail?.what === 'liked') syncFav(); });
 }
 

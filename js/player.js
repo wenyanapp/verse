@@ -3,6 +3,7 @@
 // through the Media Session API, and queue persistence across launches.
 
 import { api } from './api.js';
+import * as bili from './bili.js';
 import { db } from './db.js';
 import { audioBlob, isDownloaded, localArt, recordPlay } from './library.js';
 
@@ -53,6 +54,7 @@ async function load(autoPlay = true, startAt = 0) {
   if (!t) return;
   st.loading = true;
   st.recorded = null;
+  st.triedMp4 = false;
   emit('track', t);
   emit('state');
 
@@ -62,6 +64,17 @@ async function load(autoPlay = true, startAt = 0) {
     const blob = await audioBlob(t.id);
     if (blob) src = st.blobUrl = URL.createObjectURL(blob);
   }
+  st.resumeAt = 0;
+  // A Bilibili track restored at launch resolves its stream on Play, so a
+  // launch with Tailscale off does not greet the user with an error.
+  if (!src && !autoPlay && bili.isBili(t)) {
+    audio.removeAttribute('src');
+    st.resumeAt = startAt;
+    st.loading = false;
+    updateMediaSession(t);
+    emit('state');
+    return;
+  }
   if (!src) {
     if (!navigator.onLine) {
       emit('error', { reason: 'offline', track: t });
@@ -69,7 +82,15 @@ async function load(autoPlay = true, startAt = 0) {
       emit('state');
       return skipUnavailable();
     }
-    src = api.streamUrl(t.id);
+    try {
+      src = bili.isBili(t) ? await bili.streamUrl(t) : api.streamUrl(t.id);
+    } catch (e) {
+      console.warn('stream lookup failed', e);
+      emit('error', { reason: e.code === 'relay_unreachable' ? 'relay' : 'load', track: t });
+      st.loading = false; emit('state');
+      return;
+    }
+    if (current() !== t) return; // skipped while resolving
   }
   audio.src = src;
   if (startAt) {
@@ -122,7 +143,7 @@ export function playList(tracks, startIndex = 0, { shuffle = false } = {}) {
 export function toggle() {
   if (!current()) return;
   if (audio.paused) {
-    if (!audio.src) return load(true);
+    if (!audio.src) return load(true, st.resumeAt || 0);
     audio.play().catch(() => {});
   } else audio.pause();
 }
@@ -226,7 +247,7 @@ export const hasAirplay = () => !!window.WebKitPlaybackTargetAvailabilityEvent;
 
 async function extendWithSimilar() {
   const cur = current();
-  if (!cur) return false;
+  if (!cur || bili.isBili(cur)) return false; // no notion of "similar" for Bilibili videos
   const seen = new Set(st.list.map((t) => t.id));
   let pool = [];
   try {
@@ -307,8 +328,21 @@ audio.addEventListener('timeupdate', () => {
 });
 audio.addEventListener('durationchange', () => { emit('time'); positionState(); });
 audio.addEventListener('ended', () => next(true));
-audio.addEventListener('error', () => {
+audio.addEventListener('error', async () => {
   if (!audio.src || !current()) return;
+  // Bilibili's audio-only DASH file is fMP4; if this browser refuses it, fall
+  // back to the progressive MP4 (video + audio) of the same part.
+  const t = current();
+  if (bili.isBili(t) && !st.triedMp4 && !isDownloaded(t.id) && navigator.onLine) {
+    st.triedMp4 = true;
+    try {
+      const at = audio.currentTime || 0;
+      audio.src = await bili.streamUrl(t, { mp4: true });
+      if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at; }, { once: true });
+      await audio.play();
+      return;
+    } catch (e) { console.warn('mp4 fallback failed', e); }
+  }
   st.loading = false;
   emit('error', { reason: 'load', track: current() });
   emit('state');
