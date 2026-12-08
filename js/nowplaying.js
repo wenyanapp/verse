@@ -1,6 +1,7 @@
 // Mini player and the full-screen Now Playing sheet: artwork-tinted animated
 // background, scrubber, transport, synced lyrics and the Playing Next queue.
 
+import { onMirror } from './config.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { db } from './db.js';
@@ -157,7 +158,7 @@ export function initNowPlaying(navigator_) {
   P.player.addEventListener('state', onState);
   P.player.addEventListener('time', onTime);
   P.player.addEventListener('queue', () => { if (mode === 'queue') renderQueue(); });
-  P.player.addEventListener('error', (e) => toast(t({ offline: 'offlineUnavailable', relay: 'relayOff' }[e.detail.reason] || 'loadFailed'), 'offline'));
+  P.player.addEventListener('error', (e) => toast(t({ offline: 'offlineUnavailable', relay: onMirror ? 'relayOff' : 'relayMirror' }[e.detail.reason] || 'loadFailed'), 'offline'));
   lib.bus.addEventListener('change', (e) => { if (e.detail?.what === 'liked') syncFav(); });
 }
 

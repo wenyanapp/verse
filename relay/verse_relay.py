@@ -15,6 +15,11 @@ trusts nothing about the network.
 
 Audio bytes never pass through here: the app streams them from Bilibili's CDN.
 
+It also serves the app itself at /verse/, mirrored from GitHub Pages.
+Browsers refuse requests from a public site (wenyanapp.github.io) to a
+private address such as a Tailscale 100.x one, so the Pages copy can never
+reach this relay; opened from here, app and relay share one origin.
+
 Standard library only (the office PC has Python 3.10 and Node 12).
 """
 
@@ -37,13 +42,14 @@ PORT = int(os.environ.get("VERSE_RELAY_PORT", "8790"))
 # GitHub user ids: wenyanapp, uenian33.
 ALLOWED_IDS = {int(x) for x in os.environ.get("VERSE_ALLOWED_GITHUB_IDS", "351969433,44872697").split(",")}
 ALLOWED_ORIGINS = os.environ.get(
-    "VERSE_ALLOWED_ORIGINS", "https://wenyanapp.github.io,http://127.0.0.1:8765,http://localhost:8765"
+    "VERSE_ALLOWED_ORIGINS", "https://wenyanapp.github.io,https://wenyan-hp-z2-tower-g9-workstation-desktop-pc.taildce260.ts.net:8790,http://127.0.0.1:8765,http://localhost:8765"
 ).split(",")
 # With a domain set, serve HTTPS using a Tailscale certificate for it.
 TLS_DOMAIN = os.environ.get("VERSE_RELAY_TLS_DOMAIN", "")
 CERT_DIR = os.path.dirname(os.path.abspath(__file__))
-# Accept a /verse prefix too, in case the relay is ever mounted under a path.
-PREFIX = "/verse"
+# The app mirrored at /verse/ (public files; no sign-in needed to load them).
+APP_UPSTREAM = os.environ.get("VERSE_APP_UPSTREAM", "https://wenyanapp.github.io/verse/")
+APP_PREFIX = "/verse/"
 
 BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
@@ -248,8 +254,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
-        path = url.path[len(PREFIX):] if url.path.startswith(PREFIX + "/") else url.path
+        path = url.path
         q = dict(urllib.parse.parse_qsl(url.query))
+        if path in ("/", "/verse"):
+            self.send_response(302)
+            self.send_header("Location", APP_PREFIX)
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if path.startswith(APP_PREFIX):
+            return self.mirror(path[len(APP_PREFIX):])
         try:
             if path == "/health":
                 return self.send(200, {"ok": True})
@@ -268,6 +281,26 @@ class Handler(BaseHTTPRequestHandler):
             self.send(e.status, {"error": e.code, "message": e.message})
         except Exception as e:  # keep the relay up whatever upstream does
             self.send(502, {"error": "upstream", "message": str(e)})
+
+    def mirror(self, rest):
+        if ".." in rest.split("/"):
+            return self.send(404, {"error": "not_found"})
+        req = urllib.request.Request(APP_UPSTREAM + rest, headers={"User-Agent": "verse-relay"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as res:
+                status, ctype, body = res.status, res.headers.get("Content-Type", ""), res.read()
+        except urllib.error.HTTPError as e:
+            status, ctype, body = e.code, e.headers.get("Content-Type", ""), e.read()
+        except Exception as e:
+            return self.send(502, {"error": "upstream", "message": str(e)})
+        self.send_response(status)
+        self.send_header("Content-Type", ctype or "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        # The service worker does the app's caching; the HTTP cache must not
+        # hold a stale shell file across releases.
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, fmt, *args):
         # One line per request without query strings (they hold search terms).

@@ -10,6 +10,6 @@
     "GITHUB_CLIENT_ID": "Ov23lioNPP9Y8q9n6JJ6",
     // GitHub user ids allowed to sign in: wenyanapp, uenian33.
     "ALLOWED_GITHUB_IDS": "351969433,44872697",
-    "ALLOWED_ORIGINS": "https://wenyanapp.github.io,http://127.0.0.1:8765,http://localhost:8765"
+    "ALLOWED_ORIGINS": "https://wenyanapp.github.io,https://wenyan-hp-z2-tower-g9-workstation-desktop-pc.taildce260.ts.net:8790,http://127.0.0.1:8765,http://localhost:8765"
   }
 }

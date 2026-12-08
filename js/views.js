@@ -8,6 +8,7 @@ import * as lib from './library.js';
 import * as P from './player.js';
 import * as bili from './bili.js';
 import { currentUser, signOut } from './auth.js';
+import { MIRROR, onMirror } from './config.js';
 import {
   h, esc, art, trackRow, bindTracks, card, shelf, emptyState, skeletonRows, skeletonShelf,
   fmtTotal, fmtCount, fmtBytes, year, menu, toast, newPlaylistSheet, playlistCover, sheet, hydrateLocalArt,
@@ -21,11 +22,15 @@ function offlineBanner() {
 }
 
 function errorState(retry, e) {
-  if (e?.code === 'relay_unreachable') return emptyState('offline', t('relayOff'), t('relayOffHint'), { label: t('retry'), fn: retry });
+  if (e?.code === 'relay_unreachable') {
+    return onMirror
+      ? emptyState('offline', t('relayOff'), t('relayOffHint'), { label: t('retry'), fn: retry })
+      : emptyState('offline', t('relayMirror'), t('relayMirrorHint'), { label: t('openMirror'), fn: () => { location.href = MIRROR; } });
+  }
   return emptyState('offline', t('networkError'), '', { label: t('retry'), fn: retry });
 }
 
-const failToast = (e) => toast(e?.code === 'relay_unreachable' ? t('relayOff') : t('loadFailed'), 'offline');
+const failToast = (e) => toast(e?.code === 'relay_unreachable' ? t(onMirror ? 'relayOff' : 'relayMirror') : t('loadFailed'), 'offline');
 
 async function guarded(page, fn) {
   try { await fn(); } catch (e) {

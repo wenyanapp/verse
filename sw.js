@@ -6,7 +6,7 @@
 // VERSION is stamped by build.sh from a hash of the shell files. Deploy only
 // after running it, or devices keep the previous build.
 
-const VERSION = '9e36499e7e';
+const VERSION = 'ae6929c956';
 const SHELL = `verse-shell-${VERSION}`;
 const API = 'verse-api';
 const IMG = 'verse-img';
@@ -44,7 +44,9 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
 
   // App shell.
-  if (url.origin === location.origin) {
+  // (On the relay's origin the API shares the host: only paths inside the
+  // app's own scope are shell files.)
+  if (url.origin === location.origin && url.pathname.startsWith(new URL(self.registration.scope).pathname)) {
     if (req.mode === 'navigate') {
       e.respondWith(caches.match('index.html', { cacheName: SHELL }).then((r) => r || fetch(req)));
       return;
@@ -75,8 +77,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // The Worker is authenticated and never cached here.
-  if (url.hostname.endsWith('.workers.dev')) return;
+  // The Worker and the relay are authenticated and never cached here.
+  if (url.hostname.endsWith('.workers.dev') || url.origin === location.origin) return;
 
   // Artwork: Audius content nodes and Bilibili covers (hdslb.com).
   if (/\/content\/[^/]+\/(150x150|480x480|1000x1000|640x|2000x)\.jpg$/.test(url.pathname) || /(^|\.)hdslb\.com$/.test(url.hostname)) {

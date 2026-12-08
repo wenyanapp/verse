@@ -30,6 +30,11 @@ account (ids in `worker/wrangler.jsonc` and `relay/verse_relay.py`).
   same GitHub token itself. Installed at `~/.local/share/verse-relay/` with
   the unit in `~/.config/systemd/user/`. (`tailscale serve` is not used: the
   existing serve config there can only be changed by root.)
+- Browsers refuse requests from a public site to a private address, so the
+  Pages copy cannot reach the relay. The relay therefore also mirrors the app
+  from Pages at `https://<office-pc>.ts.net:8790/verse/`: that is the copy to
+  use (and add to the Home Screen) for Bilibili. It follows each Pages deploy;
+  only `relay/verse_relay.py` changes need copying to the office PC.
 
 ## Layout
 
