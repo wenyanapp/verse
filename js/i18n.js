@@ -1,0 +1,103 @@
+// UI strings. English is the source; Chinese is used when the device language is Chinese.
+
+const en = {
+  home: 'Home', new: 'New', library: 'Library', search: 'Search',
+  topPicks: 'Top Picks for You', recentlyPlayed: 'Recently Played', trendingNow: 'Trending Now',
+  trendingPlaylists: 'Trending Playlists', underground: 'Rising Underground', seeAll: 'See All',
+  newReleases: 'Hot This Week', browseGenres: 'Browse by Genre', topThisMonth: 'Top This Month',
+  allTime: 'All-Time Hits', freshFinds: 'Fresh Finds', mixedForYou: 'Feeling Lucky',
+  playlists: 'Playlists', artists: 'Artists', albums: 'Albums', songs: 'Songs', downloaded: 'Downloaded',
+  favorites: 'Favorite Songs', recentlyAdded: 'Recently Added', history: 'History',
+  play: 'Play', shuffle: 'Shuffle', playNext: 'Play Next', playLast: 'Play Last',
+  addToPlaylist: 'Add to a Playlist…', newPlaylist: 'New Playlist', newPlaylistDots: 'New Playlist…',
+  favorite: 'Favorite', unfavorite: 'Undo Favorite', download: 'Download', removeDownload: 'Remove Download',
+  goToArtist: 'Go to Artist', share: 'Share', cancel: 'Cancel', done: 'Done', edit: 'Edit',
+  delete: 'Delete', deletePlaylist: 'Delete Playlist', create: 'Create', save: 'Save',
+  addToLibrary: 'Add to Library', removeFromLibrary: 'Remove from Library',
+  follow: 'Follow', following: 'Following', unfollow: 'Unfollow',
+  playlistName: 'Playlist Name', description: 'Description',
+  topSongs: 'Top Songs', latest: 'Latest Releases', similarArtists: 'Similar Artists',
+  followers: 'followers', songsN: (n) => `${n} ${n === 1 ? 'song' : 'songs'}`, minutes: (m) => `${m} min`,
+  hoursMinutes: (h, m) => `${h} hr ${m} min`,
+  searchPlaceholder: 'Artists, Songs, Playlists', topResults: 'Top Results', noResults: 'No Results',
+  noResultsFor: (q) => `Try a new search instead of “${q}”.`, recentSearches: 'Recent Searches', clear: 'Clear',
+  playingNext: 'Playing Next', continuePlaying: 'Autoplay', autoplayHint: 'Similar music plays when the queue ends.',
+  fromQueue: 'From', clearQueue: 'Clear',
+  noLyrics: 'Lyrics aren’t available for this song.', instrumental: 'Instrumental', loadingLyrics: 'Loading lyrics…',
+  notPlaying: 'Not Playing',
+  offline: 'You’re Offline', offlineHint: 'Downloaded music is still here. Everything else comes back with a connection.',
+  offlineUnavailable: 'Not downloaded — unavailable offline.', loadFailed: 'Couldn’t play this song.',
+  emptyLibrary: 'Your library is empty', emptyLibraryHint: 'Favorite songs, save playlists and follow artists to see them here.',
+  emptyPlaylist: 'This playlist is empty', emptyPlaylistHint: 'Add songs from the ··· menu on any song.',
+  emptyDownloads: 'No downloads yet', emptyDownloadsHint: 'Download songs to listen without a connection.',
+  addedTo: (n) => `Added to “${n}”`, addedFav: 'Added to Favorites', removedFav: 'Removed from Favorites',
+  downloading: 'Downloading…', downloadedToast: 'Downloaded', downloadFailed: 'Download failed',
+  willPlayNext: 'Playing Next', willPlayLast: 'Playing Last', linkCopied: 'Link Copied',
+  storage: (s) => `${s} used on this device`, plays: (n) => `${n} plays`,
+  install: 'Add Verse to your Home Screen', installHint: 'Tap Share, then “Add to Home Screen” for full-screen, offline playback.',
+  catalogNote: 'Music from the open Audius catalog. Lyrics from LRCLIB.',
+  updateReady: 'A new version is ready', reload: 'Reload',
+  album: 'Album', playlist: 'Playlist', single: 'Single', artist: 'Artist', song: 'Song',
+  by: 'by', more: 'More', editPlaylist: 'Edit Playlist', addSongs: 'Add Songs', remove: 'Remove',
+  sortTitle: 'Title', sortArtist: 'Artist', sortRecent: 'Recently Added', retry: 'Try Again',
+  networkError: 'Couldn’t load. Check your connection.',
+};
+
+const zh = {
+  home: '主页', new: '新发现', library: '资料库', search: '搜索',
+  topPicks: '为你精选', recentlyPlayed: '最近播放', trendingNow: '当下热门',
+  trendingPlaylists: '热门歌单', underground: '新锐地下', seeAll: '查看全部',
+  newReleases: '本周热门', browseGenres: '按风格浏览', topThisMonth: '本月热门',
+  allTime: '经典热门', freshFinds: '新鲜发现', mixedForYou: '手气不错',
+  playlists: '歌单', artists: '艺人', albums: '专辑', songs: '歌曲', downloaded: '已下载',
+  favorites: '喜爱的歌曲', recentlyAdded: '最近添加', history: '播放记录',
+  play: '播放', shuffle: '随机播放', playNext: '插播', playLast: '最后播放',
+  addToPlaylist: '添加到歌单…', newPlaylist: '新建歌单', newPlaylistDots: '新建歌单…',
+  favorite: '喜爱', unfavorite: '取消喜爱', download: '下载', removeDownload: '移除下载',
+  goToArtist: '前往艺人', share: '分享', cancel: '取消', done: '完成', edit: '编辑',
+  delete: '删除', deletePlaylist: '删除歌单', create: '创建', save: '保存',
+  addToLibrary: '添加到资料库', removeFromLibrary: '从资料库移除',
+  follow: '关注', following: '已关注', unfollow: '取消关注',
+  playlistName: '歌单名称', description: '描述',
+  topSongs: '热门歌曲', latest: '最新发行', similarArtists: '相似艺人',
+  followers: '位关注者', songsN: (n) => `${n} 首歌曲`, minutes: (m) => `${m} 分钟`,
+  hoursMinutes: (h, m) => `${h} 小时 ${m} 分钟`,
+  searchPlaceholder: '艺人、歌曲、歌单', topResults: '最佳结果', noResults: '无结果',
+  noResultsFor: (q) => `没有找到“${q}”，换个关键词试试。`, recentSearches: '最近搜索', clear: '清除',
+  playingNext: '待播清单', continuePlaying: '自动播放', autoplayHint: '待播清单结束后继续播放相似音乐。',
+  fromQueue: '来自', clearQueue: '清除',
+  noLyrics: '这首歌暂无歌词。', instrumental: '纯音乐', loadingLyrics: '正在载入歌词…',
+  notPlaying: '未在播放',
+  offline: '你已离线', offlineHint: '已下载的音乐仍可播放，其余内容将在联网后恢复。',
+  offlineUnavailable: '未下载，离线时无法播放。', loadFailed: '无法播放这首歌。',
+  emptyLibrary: '资料库是空的', emptyLibraryHint: '喜爱歌曲、收藏歌单或关注艺人后会显示在这里。',
+  emptyPlaylist: '歌单是空的', emptyPlaylistHint: '在任意歌曲的 ··· 菜单中添加。',
+  emptyDownloads: '还没有下载', emptyDownloadsHint: '下载歌曲后可在没有网络时收听。',
+  addedTo: (n) => `已添加到“${n}”`, addedFav: '已添加到喜爱', removedFav: '已取消喜爱',
+  downloading: '正在下载…', downloadedToast: '已下载', downloadFailed: '下载失败',
+  willPlayNext: '将在下一首播放', willPlayLast: '将在最后播放', linkCopied: '已复制链接',
+  storage: (s) => `本机已使用 ${s}`, plays: (n) => `${n} 次播放`,
+  install: '将 Verse 添加到主屏幕', installHint: '轻点“分享”，再选“添加到主屏幕”，即可全屏、离线播放。',
+  catalogNote: '音乐来自开放的 Audius 曲库，歌词来自 LRCLIB。',
+  updateReady: '新版本已就绪', reload: '重新载入',
+  album: '专辑', playlist: '歌单', single: '单曲', artist: '艺人', song: '歌曲',
+  by: '', more: '更多', editPlaylist: '编辑歌单', addSongs: '添加歌曲', remove: '移除',
+  sortTitle: '标题', sortArtist: '艺人', sortRecent: '最近添加', retry: '重试',
+  networkError: '载入失败，请检查网络连接。',
+};
+
+export const lang = /^zh/i.test(navigator.language) ? 'zh' : 'en';
+const dict = lang === 'zh' ? zh : en;
+
+export function t(key, ...args) {
+  const v = dict[key] ?? en[key] ?? key;
+  return typeof v === 'function' ? v(...args) : v;
+}
+
+const GENRE_ZH = {
+  'Electronic': '电子', 'Hip-Hop/Rap': '嘻哈/说唱', 'Pop': '流行', 'R&B/Soul': 'R&B/灵魂乐', 'Lo-Fi': 'Lo-Fi',
+  'Alternative': '另类', 'Rock': '摇滚', 'House': 'House', 'Ambient': '氛围', 'Jazz': '爵士', 'Classical': '古典',
+  'Acoustic': '原声', 'Folk': '民谣', 'Soundtrack': '原声配乐', 'Techno': 'Techno', 'World': '世界音乐',
+  'Latin': '拉丁', 'Dubstep': 'Dubstep', 'Trap': 'Trap', 'Experimental': '实验',
+};
+export const genreName = (g) => (lang === 'zh' && GENRE_ZH[g]) || g;
