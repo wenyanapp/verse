@@ -22,6 +22,7 @@ const VIEWS = {
   libSongs: V.libSongs, favorites: V.favorites, history: V.history, downloads: V.downloads,
   libPlaylists: V.libPlaylists, libAlbums: V.libAlbums, libArtists: V.libArtists, localPlaylist: V.localPlaylist,
   biliAlbum: V.biliAlbum,
+  ytMood: V.ytMood,
 };
 
 const TABS = [

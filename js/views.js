@@ -65,6 +65,113 @@ function rowGrid(tracks, n = 4) {
   return `<div class="hscroll rowgrid">${cols.map((c) => `<div class="rg-col">${c}</div>`).join('')}</div>`;
 }
 
+// ---- Feed source (Home and New) -------------------------------------------------------------------
+//
+// Home and New show either Audius or YouTube Music. YouTube needs the relay,
+// which only the Tailscale copy of the app can reach, so it is the default
+// there and Audius elsewhere.
+
+async function feedSource() {
+  const { db } = await import('./db.js');
+  const src = await db.kvGet('feedSource', null);
+  if (src === 'yt' && !onMirror) return 'audius';
+  return src || (onMirror ? 'yt' : 'audius');
+}
+
+const regionName = (r) => {
+  try { return new Intl.DisplayNames([navigator.language], { type: 'region' }).of(r); } catch { return r; }
+};
+
+function sourceButton(page, nav, src) {
+  page.setActions([{ label: src === 'yt' ? t('youtube') : 'Audius', action: async (b) => {
+    const { db } = await import('./db.js');
+    const pick = async (v) => { await db.kvSet('feedSource', v); nav.refreshRoots(); };
+    const region = await yt.getRegion();
+    menu(b, [[
+      { label: t('youtubeMusic'), icon: src === 'yt' ? 'check' : null, action: () => pick('yt') },
+      { label: 'Audius', icon: src === 'audius' ? 'check' : null, action: () => pick('audius') },
+    ], [
+      src === 'yt' ? { label: t('regionOf', regionName(region)), icon: 'chevronRight', action: () => menu(b, [yt.REGIONS.map((r) => ({
+        label: regionName(r), icon: r === region ? 'check' : null, action: async () => { await yt.setRegion(r); nav.refreshRoots(); },
+      }))], { header: `<div class="menu-head"><div><div class="menu-head-t">${esc(t('region'))}</div></div></div>` }) } : null,
+    ]]);
+  } }]);
+}
+
+// One YouTube Music shelf: songs as a row grid, albums and playlists as cards.
+function ytShelf(title, items, nav, { big = false, onSeeAll = null } = {}) {
+  const songs = items.filter((x) => !x.kind);
+  const colls = items.filter((x) => x.kind);
+  if (songs.length >= colls.length) {
+    const s = shelf(title, rowGrid(songs.slice(0, 20)), { onSeeAll });
+    bindTracks(s, () => songs, { nav });
+    return s;
+  }
+  const s = shelf(title, cards(colls, 'auto', big ? { big: true, sub: '' } : {}), { onSeeAll });
+  if (big) s.querySelectorAll('.card').forEach((c, i) => { c.querySelector('.card-s').textContent = `${colls[i].kind === 'album' ? t('album') : t('playlist')} · ${colls[i].artist}`; });
+  bindCards(s, nav, Object.fromEntries(colls.map((x) => [x.id, x])));
+  return s;
+}
+
+async function homeYt(page, nav, recent) {
+  const body = page.body;
+  const heroSlot = h(`<section class="shelf">${skeletonShelf(2)}</section>`);
+  body.appendChild(heroSlot);
+  if (recent.length) {
+    const s = shelf(t('recentlyPlayed'), cards(recent.slice(0, 15), 'track'), { onSeeAll: () => nav.push('history') });
+    bindCards(s, nav, { tracks: recent });
+    onLongPress(s, '.card', (c) => trackMenu(c, recent.find((x) => x.id === c.dataset.id), { nav }));
+    body.appendChild(s);
+  }
+  const restSlot = h(`<section class="shelf">${skeletonShelf(3)}</section>`);
+  body.appendChild(restSlot);
+  await guarded(page, async () => {
+    const shelves = await yt.home();
+    // The first shelf of albums or playlists becomes the big "Top Picks" row.
+    const heroAt = shelves.findIndex((s) => s.items.filter((x) => x.kind).length > s.items.length / 2);
+    if (heroAt >= 0) heroSlot.replaceWith(ytShelf(shelves[heroAt].title, shelves[heroAt].items.filter((x) => x.kind).slice(0, 8), nav, { big: true }));
+    else heroSlot.remove();
+    restSlot.replaceWith(...shelves.filter((_, i) => i !== heroAt).map((s) => ytShelf(s.title, s.items, nav)));
+  });
+  body.appendChild(h(`<p class="footnote">${esc(t('ytCatalogNote'))}</p>`));
+}
+
+async function browseYt(page, nav) {
+  const body = page.body;
+  body.innerHTML = `<section class="shelf">${skeletonShelf(3)}</section><section class="shelf">${skeletonShelf(3)}</section>`;
+  await guarded(page, async () => {
+    const e = await yt.explore();
+    body.replaceChildren();
+    if (e.trending.songs.length) {
+      body.appendChild(ytShelf(e.trending.title || t('trendingNow'), e.trending.songs, nav,
+        { onSeeAll: e.trending.id ? () => nav.push('collection', { id: e.trending.id }) : null }));
+    }
+    if (e.newReleases.length) body.appendChild(ytShelf(t('newReleasesYt'), e.newReleases, nav));
+    if (e.charts.length) body.appendChild(ytShelf(t('charts'), e.charts, nav));
+    if (e.moods.length) {
+      const g = shelf(t('moodsGenres'), `<div class="genre-grid">${e.moods.map((m, i) =>
+        `<button class="genre" data-i="${i}" style="--hue:${GENRE_HUES[i % GENRE_HUES.length]}"><span>${esc(m.title)}</span></button>`).join('')}</div>`);
+      g.addEventListener('click', (ev) => {
+        const b = ev.target.closest('.genre');
+        if (b) nav.push('ytMood', e.moods[+b.dataset.i]);
+      });
+      body.appendChild(g);
+    }
+  });
+}
+
+// A YouTube Music mood or genre: its playlists.
+export async function ytMood(page, p, nav) {
+  page.large(p.title);
+  page.body.innerHTML = skeletonShelf(4);
+  await guarded(page, async () => {
+    const pls = await yt.mood(p.params);
+    const g = h(`<div class="grid2 pad">${pls.map((x) => card(x, { kind: 'playlist' })).join('')}</div>`);
+    bindCards(g, nav, Object.fromEntries(pls.map((x) => [x.id, x])));
+    page.body.replaceChildren(g);
+  });
+}
+
 // ---- Home ---------------------------------------------------------------------------------------
 
 export async function home(page, _p, nav) {
@@ -83,6 +190,10 @@ export async function home(page, _p, nav) {
     }
     return;
   }
+
+  const src = await feedSource();
+  sourceButton(page, nav, src);
+  if (src === 'yt') return homeYt(page, nav, recent);
 
   // Hero: big "Top Picks" cards from trending playlists, Apple-style.
   const heroSlot = h(`<section class="shelf">${skeletonShelf(2)}</section>`);
@@ -137,6 +248,9 @@ export async function browse(page, _p, nav) {
   page.large(t('new'));
   const body = page.body;
   if (!navigator.onLine) { body.appendChild(offlineBanner()); return; }
+  const src = await feedSource();
+  sourceButton(page, nav, src);
+  if (src === 'yt') return browseYt(page, nav);
 
   const monthSlot = h(`<section class="shelf">${skeletonShelf(3)}</section>`);
   const luckySlot = h(`<section class="shelf">${skeletonShelf(3)}</section>`);
@@ -210,7 +324,8 @@ function playButtons(getTracks) {
 
 export async function collection(page, p, nav) {
   if (String(p.id).startsWith('bv:')) return biliAlbum(page, { bvid: p.id.slice(3), item: p.item }, nav);
-  if (String(p.id).startsWith('yta:')) return ytAlbum(page, { browseId: p.id.slice(4), item: p.item }, nav);
+  if (String(p.id).startsWith('yta:')) return ytCollection(page, { kind: 'album', id: p.id.slice(4), item: p.item }, nav);
+  if (String(p.id).startsWith('ytp:')) return ytCollection(page, { kind: 'playlist', id: p.id.slice(4), item: p.item }, nav);
   const body = page.body;
   page.compact(p.item?.title || '');
   body.innerHTML = `<div class="detail-hero">${skeletonShelf(1)}</div>${skeletonRows(8)}`;
@@ -870,14 +985,15 @@ export async function biliAlbum(page, p, nav) {
   });
 }
 
-// ---- YouTube Music album -----------------------------------------------------------------------
+// ---- YouTube Music album or playlist ------------------------------------------------------------
 
-export async function ytAlbum(page, p, nav) {
+export async function ytCollection(page, p, nav) {
   const body = page.body;
   page.compact(p.item?.title || '');
   body.innerHTML = `<div class="detail-hero">${skeletonShelf(1)}</div>${skeletonRows(8)}`;
   await guarded(page, async () => {
-    const { album, tracks, description } = await yt.album(p.browseId);
+    const isAlbum = p.kind === 'album';
+    const { album, tracks, description } = await (isAlbum ? yt.album(p.id) : yt.playlist(p.id));
     page.setTitle(album.title);
     const key = `pl:${album.id}`;
     const total = tracks.reduce((s, x) => s + x.duration, 0);
@@ -886,10 +1002,12 @@ export async function ytAlbum(page, p, nav) {
       ${art(album.art, 'l', { cls: 'hero-art' })}
       <h1 class="hero-title">${esc(album.title)}</h1>
       <div class="hero-artist accent">${esc(album.artist)}</div>
-      <div class="hero-meta">${esc([album.type, year(album.released)].filter(Boolean).join(' · '))}</div>
+      <div class="hero-meta">${esc([isAlbum ? album.type : t('playlist'), year(album.released)].filter(Boolean).join(' · '))}</div>
     </header>`), playButtons(() => tracks));
     if (description) body.appendChild(h(`<p class="hero-desc">${esc(description)}</p>`));
-    const list = h(`<div class="list numbered">${tracks.map((tr, i) => trackRow(tr, i, { num: true, showArt: false, sub: tr.artist === album.artist ? '' : tr.artist })).join('')}</div>`);
+    const list = isAlbum
+      ? h(`<div class="list numbered">${tracks.map((tr, i) => trackRow(tr, i, { num: true, showArt: false, sub: tr.artist === album.artist ? '' : tr.artist })).join('')}</div>`)
+      : h(`<div class="list">${tracks.map((tr, i) => trackRow(tr, i)).join('')}</div>`);
     bindTracks(list, () => tracks, { nav });
     body.append(list, h(`<p class="list-foot">${esc(t('songsN', tracks.length))}, ${esc(fmtTotal(total))}</p>`));
 

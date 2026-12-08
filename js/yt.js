@@ -9,8 +9,19 @@
 import { api as backend } from './auth.js';
 import { RELAY } from './config.js';
 import { lang } from './i18n.js';
+import { db } from './db.js';
 
-const api = (path, params) => backend(`${path}?${new URLSearchParams({ ...params, hl: lang })}`, { base: RELAY });
+// The region YouTube Music's home and charts are for.
+export const REGIONS = ['TW', 'HK', 'FI', 'US', 'GB', 'JP', 'KR', 'SG'];
+let region = null;
+export async function getRegion() {
+  if (!region) region = await db.kvGet('ytRegion', lang === 'zh' ? 'TW' : 'FI');
+  return region;
+}
+export async function setRegion(r) { region = r; await db.kvSet('ytRegion', r); }
+
+const api = async (path, params) =>
+  backend(`${path}?${new URLSearchParams({ ...params, hl: lang, gl: await getRegion() })}`, { base: RELAY });
 
 export const isYt = (t) => t?.src === 'yt';
 
@@ -41,6 +52,51 @@ export const albumOf = (a) => ({
   count: a.tracks?.length || 0,
   released: a.year ? `${a.year}-01-01` : '',
 });
+
+export const playlistOf = (p) => ({
+  id: `ytp:${p.id}`,
+  src: 'yt',
+  playlistId: p.id,
+  kind: 'playlist',
+  title: p.title,
+  artist: p.artist || '',
+  art: p.art,
+  count: p.tracks?.length || 0,
+  released: '',
+});
+
+// A home or explore entry: a song (as a track), an album or a playlist.
+const itemOf = (x) => x.kind === 'song' ? trackOf(x) : x.kind === 'album' ? albumOf(x) : playlistOf(x);
+
+export async function home() {
+  const d = await api('/yt/home', {});
+  return d.shelves.map((s) => ({ title: s.title, items: s.items.map(itemOf) }));
+}
+
+export async function explore() {
+  const d = await api('/yt/explore', {});
+  return {
+    newReleases: d.newReleases.map(itemOf),
+    trending: { title: d.trending.title, id: d.trending.playlistId ? `ytp:${d.trending.playlistId}` : '', songs: d.trending.songs.map(trackOf) },
+    charts: d.charts.map(playlistOf),
+    moods: d.moods,
+  };
+}
+
+export async function mood(params) {
+  const d = await api('/yt/mood', { params });
+  return d.playlists.map(playlistOf);
+}
+
+const playlists = new Map();
+export function playlist(id) {
+  if (!playlists.has(id)) {
+    playlists.set(id, api('/yt/playlist', { id })
+      .then((p) => ({ album: playlistOf(p), tracks: p.tracks.map(trackOf), description: p.description || '' }))
+      .catch((e) => { playlists.delete(id); throw e; }));
+  }
+  return playlists.get(id);
+}
 
 export async function search(q) {
   const d = await api('/yt/search', { q });

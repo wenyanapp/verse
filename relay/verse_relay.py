@@ -256,9 +256,13 @@ def sign(vid, exp):
     return hmac.new(STREAM_KEY, f"{vid}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
-def ytm(hl):
+# Regions the app offers for YouTube Music's home and charts.
+REGIONS = {"FI", "TW", "HK", "US", "JP", "KR", "GB", "SG"}
+
+
+def ytm(hl, gl="FI"):
     from ytmusicapi import YTMusic
-    return YTMusic(language="zh_CN" if hl == "zh" else "en", location="FI")
+    return YTMusic(language="zh_CN" if hl == "zh" else "en", location=gl if gl in REGIONS else "FI")
 
 
 def sized(u, n):
@@ -298,6 +302,76 @@ def yt_song(x, album=None):
         "art": yt_art(x.get("thumbnails") or x.get("thumbnail")) or (album or {}).get("art"),
         "explicit": bool(x.get("isExplicit")),
     }
+
+
+def yt_playlist_item(p):
+    return {"kind": "playlist", "id": re.sub(r"^VL", "", p["playlistId"]), "title": p.get("title") or "",
+            "artist": p.get("description") or " & ".join(a["name"] for a in (p.get("author") or p.get("artists") or [])
+                                                     if isinstance(a, dict) and a.get("name")),
+            "art": yt_art(p.get("thumbnails"))}
+
+
+def yt_album_item(a):
+    return {"kind": "album", "id": a["browseId"], "title": a.get("title") or "",
+            "artist": " & ".join(r["name"] for r in (a.get("artists") or []) if r.get("name")),
+            "year": a.get("year") or "", "type": a.get("type") or "", "art": yt_art(a.get("thumbnails"))}
+
+
+def yt_item(x):
+    """Any home or explore entry as a song, album or playlist; artists and the rest are dropped."""
+    if x.get("videoId"):
+        song = yt_song(x)
+        return song and {"kind": "song", **song}
+    if str(x.get("browseId", "")).startswith("MPRE"):
+        return yt_album_item(x)
+    if x.get("playlistId"):
+        return yt_playlist_item(x)
+    return None
+
+
+def yt_home(hl, gl):
+    shelves = []
+    for sh in ytm(hl, gl).get_home(limit=10):
+        items = [i for i in (yt_item(x) for x in sh.get("contents") or []) if i]
+        if items:
+            shelves.append({"title": sh.get("title") or "", "items": items})
+    return {"shelves": shelves}
+
+
+def yt_explore(hl, gl):
+    # get_explore's "trending" follows this machine's IP (Finland) whatever the
+    # region; the region's charts do follow it, so trending comes from there.
+    api = ytm(hl, gl)
+    e = api.get_explore()
+    charts = [yt_playlist_item(x) for x in (api.get_charts(country=gl).get("videos") or []) if x.get("playlistId")]
+    top = yt_playlist(charts[0]["id"], hl) if charts else {"id": "", "tracks": []}
+    return {
+        "newReleases": [i for i in (yt_item(x) for x in e.get("new_releases") or []) if i],
+        "trending": {"playlistId": top["id"], "title": top.get("title", ""), "songs": top["tracks"]},
+        "charts": charts,
+        "moods": [{"title": m.get("title"), "params": m.get("params")} for m in e.get("moods_and_genres") or []
+                  if m.get("params")],
+    }
+
+
+def yt_mood(params, hl, gl):
+    # The mood page's shelves repeat playlists; keep each once, and a screenful or so.
+    seen, out = set(), []
+    for p in ytm(hl, gl).get_mood_playlists(params):
+        if p.get("playlistId") and p["playlistId"] not in seen:
+            seen.add(p["playlistId"])
+            out.append(yt_playlist_item(p))
+    return {"playlists": out[:60]}
+
+
+def yt_playlist(pid, hl):
+    p = ytm(hl).get_playlist(re.sub(r"^VL", "", pid), limit=150)
+    author = p.get("author")
+    item = {"kind": "playlist", "id": p.get("id") or pid, "title": p.get("title") or "",
+            "artist": author.get("name") if isinstance(author, dict) else (author or ""),
+            "art": yt_art(p.get("thumbnails")), "description": p.get("description") or "", "year": p.get("year") or ""}
+    item["tracks"] = [x for x in (yt_song(t) for t in p.get("tracks") or []) if x]
+    return item
 
 
 def yt_search(q, hl):
@@ -444,6 +518,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/bili/audio":
                 return self.send(200, bili_audio(q.get("bvid"), q.get("cid"), mp4=bool(q.get("mp4"))))
             hl = "zh" if q.get("hl") == "zh" else "en"
+            gl = q.get("gl") if q.get("gl") in REGIONS else "FI"
+            if path == "/yt/home":
+                return self.send(200, cached(f"yh:{hl}:{gl}", 1800, lambda: yt_home(hl, gl)))
+            if path == "/yt/explore":
+                return self.send(200, cached(f"ye:{hl}:{gl}", 1800, lambda: yt_explore(hl, gl)))
+            if path == "/yt/mood":
+                return self.send(200, cached(f"ym:{hl}:{gl}:{q.get('params')}", 3600, lambda: yt_mood(q.get("params"), hl, gl)))
+            if path == "/yt/playlist":
+                return self.send(200, cached(f"yp:{hl}:{q.get('id')}", 1800, lambda: yt_playlist(q.get("id"), hl)))
             if path == "/yt/search":
                 key = f"ys:{hl}:{q.get('q', '')}"
                 return self.send(200, cached(key, 600, lambda: yt_search(q.get("q", ""), hl)))

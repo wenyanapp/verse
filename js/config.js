@@ -12,4 +12,6 @@ export const RELAY = 'https://wenyan-hp-z2-tower-g9-workstation-desktop-pc.taild
 // address, so Bilibili works only in the copy of the app the relay itself
 // serves, mirrored from GitHub Pages.
 export const MIRROR = `${RELAY}/verse/`;
-export const onMirror = location.origin === new URL(RELAY).origin;
+// True where the relay is reachable: its own mirror, or local development
+// (a local page may call a private address; a public one may not).
+export const onMirror = location.origin === new URL(RELAY).origin || ['127.0.0.1', 'localhost'].includes(location.hostname);
