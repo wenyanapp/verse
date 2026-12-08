@@ -15,6 +15,8 @@ const app = document.getElementById('app');
 const tabsEl = document.getElementById('tabs');
 const tabbar = document.querySelector('#tabbar .tabgroup');
 const searchBtn = document.querySelector('#tabbar .tab-search');
+const tabMin = document.querySelector('#tabbar .tab-min');
+const mini = document.getElementById('mini');
 
 const VIEWS = {
   home: V.home, browse: V.browse, library: V.library, search: V.search,
@@ -94,8 +96,8 @@ function makePage(depth) {
     const y = scroller.scrollTop;
     navbar.classList.toggle('scrolled', y > threshold);
     navbar.classList.toggle('edge', y > 2);
-    if (y > lastY + 6 && y > 80) app.classList.add('bar-min');
-    else if (y < lastY - 6 || y < 40) app.classList.remove('bar-min');
+    if (y > lastY + 6 && y > 80) setBarMin(true);
+    else if (y < lastY - 6 || y < 40) setBarMin(false);
     lastY = y;
   }, { passive: true });
 
@@ -122,7 +124,7 @@ export const nav = {
       page.el.classList.remove('enter');
       prev.el.classList.add('behind');
     }
-    app.classList.remove('bar-min');
+    setBarMin(false);
     try { entry.cleanup = await VIEWS[view](page, params, nav); } catch (e) { console.error(e); }
   },
 
@@ -157,8 +159,8 @@ export const nav = {
     }
     activeTab = id;
     tabsEl.querySelectorAll('.stack').forEach((s) => s.classList.toggle('active', s.dataset.tab === id));
-    renderTabbar();
-    app.classList.remove('bar-min');
+    updateTabbar();
+    setBarMin(false);
     const stack = stacks[id];
     stack[stack.length - 1].page.onShow?.();
     if (id === 'search') {
@@ -183,22 +185,136 @@ export const nav = {
 
 // ---- Tab bar -----------------------------------------------------------------------------------
 
+let lens;
+let lastMain = 'home';   // the tab the folded bar shows while Search is open
+
 function renderTabbar() {
-  tabbar.innerHTML = TABS.map((tb) => `<button class="tab ${tb.id === activeTab ? 'on' : ''}" data-tab="${tb.id}" role="tab" aria-selected="${tb.id === activeTab}">
-    ${icon(tb.id === activeTab ? tb.icOn : tb.ic)}<span>${esc(tb.label())}</span></button>`).join('');
+  tabbar.innerHTML = '<div class="tab-lens"></div>' + TABS.map((tb) => `<button class="tab" data-tab="${tb.id}" role="tab">
+    ${icon(tb.ic)}<span>${esc(tb.label())}</span></button>`).join('');
+  lens = tabbar.querySelector('.tab-lens');
   searchBtn.innerHTML = icon('search');
-  searchBtn.classList.toggle('on', activeTab === 'search');
-  tabbar.dataset.active = activeTab;
+  updateTabbar(false);
 }
 
-tabbar.addEventListener('click', (e) => {
+function updateTabbar(animate = true) {
+  const i = TABS.findIndex((tb) => tb.id === activeTab);
+  if (i >= 0) lastMain = activeTab;
+  tabbar.querySelectorAll('.tab').forEach((b, j) => {
+    const on = j === i;
+    if (b.classList.contains('on') !== on || !b.dataset.drawn) {
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on);
+      b.querySelector('.ic').outerHTML = icon(on ? TABS[j].icOn : TABS[j].ic);
+      b.dataset.drawn = '1';
+    }
+  });
+  searchBtn.classList.toggle('on', activeTab === 'search');
+  tabbar.dataset.active = activeTab;
+  const m = TABS.find((tb) => tb.id === lastMain);
+  tabMin.innerHTML = icon(activeTab === 'search' ? m.ic : m.icOn);
+  tabMin.style.color = activeTab === 'search' ? 'var(--label)' : '';
+  if (i >= 0) slideLens(i, animate);
+}
+
+// ---- Selection lens -------------------------------------------------------------------------
+
+const lensW = () => (tabbar.clientWidth - 8) / TABS.length;
+const lensX = () => new DOMMatrixReadOnly(getComputedStyle(lens).transform).m41;
+const EASE_OUT = 'cubic-bezier(.32,.72,0,1)';
+
+function placeLens(px) { lens.style.transform = `translateX(${px}px)`; }
+
+// Slide to tab i. The capsule stretches along the way and settles with a small
+// overshoot, so it reads as a drop of glass rather than a sliding box. Only
+// transform animates, which the compositor runs off the main thread.
+function slideLens(i, animate = true) {
+  const to = i * lensW();
+  const from = lensX();
+  lens.getAnimations().forEach((a) => a.cancel());
+  lens.style.transform = `translateX(${i * 100}%)`;
+  const d = to - from;
+  if (!animate || Math.abs(d) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const stretch = 1 + Math.min(.32, Math.abs(d) / lensW() * .18);
+  lens.animate([
+    { transform: `translateX(${from}px)`, easing: 'cubic-bezier(.4,0,.6,1)' },
+    { transform: `translateX(${from + d * .6}px) scale(${stretch}, ${2 - stretch * .95})`, offset: .4, easing: 'cubic-bezier(.2,.6,.4,1)' },
+    { transform: `translateX(${to + Math.sign(d) * 4}px) scale(.97, 1.03)`, offset: .72, easing: 'cubic-bezier(.4,0,.4,1)' },
+    { transform: `translateX(${to}px)` },
+  ], { duration: 560, easing: 'linear' });
+}
+
+// Press, drag and release on the bar. A press swells the lens over the pressed
+// tab; dragging carries it under the finger; release snaps to the nearest tab.
+let press = null;
+tabbar.addEventListener('pointerdown', (e) => {
+  if (app.classList.contains('bar-min') || e.button > 0) return;
   const b = e.target.closest('.tab');
   if (!b) return;
-  // A minimised bar expands on first tap instead of switching.
-  if (app.classList.contains('bar-min')) { app.classList.remove('bar-min'); return; }
-  nav.switchTab(b.dataset.tab);
+  const i = TABS.findIndex((tb) => tb.id === b.dataset.tab);
+  press = { id: e.pointerId, x0: e.clientX, i, moved: false, left: tabbar.getBoundingClientRect().left };
+  tabbar.setPointerCapture(e.pointerId);
+  lens.classList.add('held');
+  b.classList.add('pressed');
+  if (activeTab === 'search') { lens.getAnimations().forEach((a) => a.cancel()); lens.style.transform = `translateX(${i * 100}%)`; tabbar.dataset.active = TABS[i].id; }
+  else slideLens(i);
+});
+tabbar.addEventListener('pointermove', (e) => {
+  if (!press || e.pointerId !== press.id) return;
+  if (!press.moved && Math.abs(e.clientX - press.x0) < 8) return;
+  if (!press.moved) {
+    press.moved = true;
+    lens.getAnimations().forEach((a) => a.cancel());
+    tabbar.querySelectorAll('.tab.pressed').forEach((t) => t.classList.remove('pressed'));
+  }
+  const w = lensW();
+  const x = Math.max(-6, Math.min(w * (TABS.length - 1) + 6, e.clientX - press.left - 4 - w / 2));
+  placeLens(x);
+  const over = Math.round(Math.max(0, Math.min(TABS.length - 1, x / w)));
+  tabbar.querySelectorAll('.tab').forEach((t, j) => t.classList.toggle('hover', j === over));
+});
+function endPress(e, cancelled) {
+  if (!press || e.pointerId !== press.id) return;
+  const i = press.moved ? Math.round(Math.max(0, Math.min(TABS.length - 1, lensX() / lensW()))) : press.i;
+  press = null;
+  lens.classList.remove('held');
+  tabbar.querySelectorAll('.tab.pressed, .tab.hover').forEach((t) => t.classList.remove('pressed', 'hover'));
+  if (cancelled) { updateTabbar(); return; }
+  slideLens(i);
+  nav.switchTab(TABS[i].id);
+}
+tabbar.addEventListener('pointerup', (e) => endPress(e, false));
+tabbar.addEventListener('pointercancel', (e) => endPress(e, true));
+// Keyboard activation (pointer taps are handled above).
+tabbar.addEventListener('click', (e) => {
+  const b = e.target.closest('.tab');
+  if (b && e.detail === 0) nav.switchTab(b.dataset.tab);
 });
 searchBtn.addEventListener('click', () => nav.switchTab('search'));
+tabMin.addEventListener('click', () => setBarMin(false));
+addEventListener('resize', () => updateTabbar(false));
+
+// ---- Folding the bar ------------------------------------------------------------------------
+
+// The mini player changes place and size when the bar folds. Animating its
+// left/right/height would relayout and re-blur every frame, so this snaps the
+// layout and plays each part back from where it was (FLIP), transforms only.
+function setBarMin(on) {
+  if (app.classList.contains('bar-min') === on) return;
+  const parts = mini.hidden ? [] : [...mini.querySelectorAll('.mini-bg, .mini-art, .mini-text, .mini-btn')];
+  const before = parts.map((el) => el.getBoundingClientRect());
+  parts.forEach((el) => el.getAnimations().forEach((a) => a.cancel()));
+  app.classList.toggle('bar-min', on);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  parts.forEach((el, k) => {
+    const a = before[k], b = el.getBoundingClientRect();
+    if (!b.width || !b.height) return;
+    const resize = el.classList.contains('mini-bg') || el.classList.contains('mini-art');
+    el.animate([
+      { translate: `${a.left - b.left}px ${a.top - b.top}px`, scale: resize ? `${a.width / b.width} ${a.height / b.height}` : '1' },
+      { translate: '0px 0px', scale: '1' },
+    ], { duration: 460, easing: EASE_OUT });
+  });
+}
 
 // ---- Edge swipe back -------------------------------------------------------------------------------
 

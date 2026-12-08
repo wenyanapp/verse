@@ -1,15 +1,17 @@
 #!/bin/zsh
-# Rebuild the app icons from note.svg with ImageMagick (its SVG renderer
-# ignores gradients, so the background is drawn by ImageMagick itself).
+# Rebuild the app icons from icon.svg. Chrome renders the SVG (ImageMagick's
+# own renderer drops gradients and stroked arcs); ImageMagick resizes.
 set -e
 ROOT=${0:A:h:h}
-cd "$ROOT/tools"
-magick -size 1024x1024 -define gradient:direction=SouthEast gradient:'#ff6a75'-'#c0105a' \
-  \( -size 1024x1024 radial-gradient:'rgba(255,255,255,0.32)'-'rgba(255,255,255,0)' -geometry -250-350 \) -compose over -composite \
-  \( -background none -density 300 note.svg -resize 1024x1024 \) -compose over -composite icon-1024.png
+CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+T=$(mktemp -d)
+print '<html><body style="margin:0"><img src="icon.svg" width="1024" height="1024" style="display:block"></body></html>' > "$T/page.html"
+cp "$ROOT/tools/icon.svg" "$T/icon.svg"
+"$CHROME" --headless=new --disable-gpu --hide-scrollbars --window-size=1024,1024 --screenshot="$T/icon.png" "file://$T/page.html" 2>/dev/null
 cd "$ROOT"
-magick tools/icon-1024.png -resize 512x512 icons/icon-512.png
-magick tools/icon-1024.png -resize 192x192 icons/icon-192.png
-magick tools/icon-1024.png -resize 180x180 icons/apple-touch-icon.png
-magick tools/icon-1024.png -resize 400x400 -gravity center -background '#e0205a' -extent 512x512 icons/icon-maskable-512.png
-rm tools/icon-1024.png
+magick "$T/icon.png" -resize 512x512 icons/icon-512.png
+magick "$T/icon.png" -resize 192x192 icons/icon-192.png
+magick "$T/icon.png" -resize 180x180 icons/apple-touch-icon.png
+# Maskable: keep the note inside the 80% safe circle.
+magick "$T/icon.png" -resize 400x400 -gravity center -background '#f5f5f7' -extent 512x512 icons/icon-maskable-512.png
+rm -r "$T"

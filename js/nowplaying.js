@@ -68,6 +68,7 @@ function tone([r, g, b]) {
 export function initNowPlaying(navigator_) {
   nav = navigator_;
   mini.innerHTML = `
+    <div class="mini-bg glass"></div>
     <button class="mini-main" aria-label="Now Playing">
       <div class="mini-art"></div>
       <div class="mini-text"><div class="mini-title"></div><div class="mini-sub"></div></div>

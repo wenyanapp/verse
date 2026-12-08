@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Verse: a geometric eighth note (disc, stem, one quarter-circle flag). -->
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ebebef"/></linearGradient></defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <g transform="translate(-18 0)">
+    <circle cx="430" cy="676" r="118" fill="#111114"/>
+    <rect x="518" y="248" width="30" height="432" rx="15" fill="#111114"/>
+    <path d="M 533 263 A 200 200 0 0 1 733 463" fill="none" stroke="#fa2d48" stroke-width="30" stroke-linecap="round"/>
+  </g>
+</svg>

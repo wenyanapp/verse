@@ -17,6 +17,7 @@
   --glass-bg: rgba(255, 255, 255, .58);
   --glass-strong: rgba(250, 250, 252, .82);
   --glass-rim: rgba(255, 255, 255, .7);
+  --lens-held: rgba(255, 255, 255, .62);
   --glass-edge: rgba(0, 0, 0, .06);
   --glass-shadow: 0 10px 30px rgba(0, 0, 0, .12), 0 1px 3px rgba(0, 0, 0, .06);
   --art-shadow: 0 1px 2px rgba(0, 0, 0, .08);
@@ -52,6 +53,7 @@
     --fill2: rgba(120, 120, 128, .16);
     --glass-bg: rgba(38, 38, 42, .55);
     --glass-strong: rgba(36, 36, 40, .82);
+    --lens-held: rgba(255, 255, 255, .2);
     --glass-rim: rgba(255, 255, 255, .16);
     --glass-edge: rgba(255, 255, 255, .06);
     --glass-shadow: 0 10px 30px rgba(0, 0, 0, .45), 0 1px 3px rgba(0, 0, 0, .3);
@@ -86,8 +88,7 @@ img { display: block; }
 .glass-strong { background: var(--glass-strong); -webkit-backdrop-filter: blur(28px) saturate(200%); backdrop-filter: blur(28px) saturate(200%); }
 .glass::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(170deg, rgba(255, 255, 255, .28), rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, .08));
-  mix-blend-mode: soft-light;
+  background: linear-gradient(170deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, .04));
 }
 .circle { border-radius: 50%; display: grid; place-items: center; }
 
@@ -101,8 +102,8 @@ img { display: block; }
 .page {
   position: absolute; inset: 0; background: var(--bg); overflow: hidden;
   transition: transform .5s var(--ease);
-  will-change: transform;
 }
+.page.enter, .page.leave, .page.dragging { will-change: transform; }
 .page.enter { transform: translateX(100%); }
 .page.leave { transform: translateX(100%); pointer-events: none; }
 .page.behind { transform: translateX(-30%); pointer-events: none; }
@@ -132,7 +133,6 @@ img { display: block; }
 .nav-bg {
   position: absolute; inset: 0 0 -18px; pointer-events: none !important; opacity: 0; transition: opacity .25s;
   background: linear-gradient(to bottom, var(--bg) 0%, color-mix(in srgb, var(--bg) 78%, transparent) 62%, transparent 100%);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent);
 }
 .navbar.edge .nav-bg { opacity: 1; }
@@ -174,35 +174,59 @@ img { display: block; }
   position: fixed; left: calc(16px + var(--sa-left)); bottom: var(--tb-bottom);
   width: calc(100% - 32px - var(--tb-h) - 12px - var(--sa-left) - var(--sa-right)); max-width: 420px; height: var(--tb-h);
   border-radius: calc(var(--tb-h) / 2); display: flex; padding: 4px; gap: 0;
-  transition: width .45s var(--ease), height .45s var(--ease), border-radius .45s var(--ease);
+  transform-origin: calc(var(--tb-min) / 2) 50%;
+  transition: opacity .28s var(--ease), scale .45s var(--ease);
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
+/* The selection lens: a glass capsule that slides between tabs, stretching as
+   it travels, and swells into a brighter lens while a finger holds it. */
+.tab-lens {
+  position: absolute; left: 4px; top: 4px; bottom: 4px; width: calc((100% - 8px) / 3);
+  border-radius: 28px; background: var(--fill); pointer-events: none; z-index: 0;
+  transition: opacity .25s, background-color .25s, box-shadow .25s, scale .4s var(--spring);
+}
+.tab-lens.held {
+  scale: 1.1 1.16; background: var(--lens-held);
+  box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .9), inset 0 0 0 .5px rgba(0, 0, 0, .05), 0 6px 18px rgba(0, 0, 0, .14);
+}
+.tabgroup[data-active="search"] .tab-lens { opacity: 0; }
 .tab {
   flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   border-radius: 28px; color: var(--label); font-size: 10px; font-weight: 600; letter-spacing: 0;
-  transition: flex .45s var(--ease), opacity .25s, background .25s, color .2s; position: relative; z-index: 1;
+  transition: color .2s, scale .3s var(--spring); position: relative; z-index: 1;
 }
 .tab .ic { width: 26px; height: 26px; }
-.tab.on { color: var(--accent); background: var(--fill); }
-.tab:active { transform: scale(.94); }
-.tab-search {
-  position: fixed; right: calc(16px + var(--sa-right)); bottom: var(--tb-bottom);
-  width: var(--tb-h); height: var(--tb-h); color: var(--label); border-radius: 50%; display: grid; place-items: center;
-  transition: width .45s var(--ease), height .45s var(--ease);
+.tab.on { color: var(--accent); }
+.tab.pressed { scale: 1.08; }
+.tab.hover { color: var(--accent); }
+.tab-search, .tab-min {
+  position: fixed; bottom: var(--tb-bottom); color: var(--label); border-radius: 50%; display: grid; place-items: center;
 }
-.tab-search .ic { width: 25px; height: 25px; }
+.tab-search {
+  right: calc(16px + var(--sa-right)); width: var(--tb-h); height: var(--tb-h);
+  transform-origin: 100% 100%; transition: scale .45s var(--ease);
+}
+.tab-search .ic { width: 25px; height: 25px; transition: scale .45s var(--ease); }
 .tab-search.on { color: var(--accent); }
 .tab-search:active { transform: scale(.92); }
+.tab-min {
+  left: calc(16px + var(--sa-left)); width: var(--tb-min); height: var(--tb-min); color: var(--accent);
+  opacity: 0; scale: .6; pointer-events: none; transition: opacity .28s var(--ease), scale .45s var(--ease);
+}
+.tab-min .ic { width: 26px; height: 26px; }
+.tab-min:active { transform: scale(.92); }
 
 #mini {
   position: fixed; left: calc(16px + var(--sa-left)); right: calc(16px + var(--sa-right));
   bottom: calc(var(--tb-bottom) + var(--tb-h) + 10px); height: 56px; border-radius: 28px; max-width: 520px;
-  display: flex; align-items: center; gap: 4px; padding: 0 8px 0 8px;
-  transition: left .45s var(--ease), right .45s var(--ease), bottom .45s var(--ease), height .45s var(--ease), transform .2s;
+  display: flex; align-items: center; gap: 4px; padding: 0 8px 0 8px; isolation: isolate;
+  transition: transform .2s;
   animation: mini-in .5s var(--spring);
 }
+#mini .mini-bg { position: absolute; inset: 0; border-radius: inherit; z-index: -1; transform-origin: 0 0; }
 @keyframes mini-in { from { transform: translateY(20px) scale(.9); opacity: 0; } }
 .mini-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; height: 100%; }
-.mini-art { width: 40px; height: 40px; flex: none; }
+.mini-art { width: 40px; height: 40px; flex: none; transform-origin: 0 0; }
 .mini-art .art { border-radius: 9px; }
 .mini-text { min-width: 0; }
 .mini-title { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.24px; }
@@ -213,12 +237,14 @@ img { display: block; }
 #mini.loading .mini-btn[data-a="toggle"] { animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .4; } }
 
-/* Minimised: the tab bar shrinks to the current tab and the mini player slots in beside it. */
-.bar-min .tabgroup { width: var(--tb-min); height: var(--tb-min); border-radius: 50%; padding: 0; }
-.bar-min .tab:not(.on) { flex: 0 0 0; opacity: 0; pointer-events: none; overflow: hidden; }
-.bar-min .tab.on { background: none; }
-.bar-min .tab span { display: none; }
-.bar-min .tab-search { width: var(--tb-min); height: var(--tb-min); }
+/* Minimised: the tab bar folds into a circle holding the current tab and the
+   mini player slots in beside it. Only opacity and transforms animate: sizing
+   a backdrop-filtered element re-blurs it every frame. The mini player's
+   move is a FLIP done in app.js. */
+.bar-min .tabgroup { opacity: 0; scale: .55; pointer-events: none; }
+.bar-min .tab-min { opacity: 1; scale: 1; pointer-events: auto; }
+.bar-min .tab-search { scale: calc(52 / 62); }
+.bar-min .tab-search .ic { scale: calc(62 / 52); }
 .bar-min #mini { left: calc(16px + var(--sa-left) + var(--tb-min) + 10px); right: calc(16px + var(--sa-right) + var(--tb-min) + 10px); bottom: var(--tb-bottom); height: var(--tb-min); }
 .bar-min .mini-art { width: 36px; height: 36px; }
 .tab span { white-space: nowrap; }
@@ -634,10 +660,8 @@ img { display: block; }
   .np-lyrics { padding: 0 max(30px, calc(50% - 300px)); }
   #mini { left: 50%; right: auto; width: 480px; transform: translateX(-50%); }
   .bar-min #mini { left: 50%; right: auto; width: 420px; }
-  .tabgroup { left: 50%; transform: translateX(calc(-50% - (var(--tb-h) + 12px) / 2)); }
-  .tab-search { right: auto; left: 50%; transform: translateX(calc(210px - var(--tb-h) / 2 + 6px)); }
-  .bar-min .tabgroup { left: calc(16px + var(--sa-left)); transform: none; }
-  .bar-min .tab-search { left: auto; right: calc(16px + var(--sa-right)); transform: none; }
+  .tabgroup { left: 50%; translate: calc(-50% - (var(--tb-h) + 12px) / 2); transform-origin: 50% 50%; }
+  .tab-search { right: auto; left: 50%; translate: calc(210px - var(--tb-h) / 2 + 6px); }
   .menu { max-width: 280px; }
   .sheet { left: 50%; right: auto; width: 520px; margin-left: -260px; border-radius: 34px; bottom: 24px; }
 }
@@ -655,7 +679,7 @@ img { display: block; }
 }
 .signin.on { opacity: 1; }
 .signin-card { width: min(100%, 360px); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
-.signin-icon { width: 88px; height: 88px; border-radius: 20px; box-shadow: 0 12px 30px rgba(250, 45, 72, .35); }
+.signin-icon { width: 88px; height: 88px; border-radius: 20px; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .08), 0 10px 28px rgba(0, 0, 0, .14); }
 .signin h1 { font-family: var(--font-display); font-size: 34px; font-weight: 700; letter-spacing: .37px; margin-top: 6px; }
 .signin-lead { color: var(--label2); font-size: 17px; line-height: 1.35; margin-bottom: 14px; }
 .signin-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 54px; border-radius: 27px; background: var(--label); color: var(--bg); font-weight: 600; font-size: 17px; }
