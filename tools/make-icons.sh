@@ -14,4 +14,6 @@ magick "$T/icon.png" -resize 192x192 icons/icon-192.png
 magick "$T/icon.png" -resize 180x180 icons/apple-touch-icon.png
 # Maskable: keep the note inside the 80% safe circle.
 magick "$T/icon.png" -resize 400x400 -gravity center -background '#f5f5f7' -extent 512x512 icons/icon-maskable-512.png
+# The native shell's icon: one 1024 px PNG, no alpha channel (App Store rule, also enforced by actool).
+magick "$T/icon.png" -alpha off ios/VerseShell/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 rm -r "$T"

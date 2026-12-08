@@ -36,7 +36,8 @@ const TABS = [
 
 const stacks = {};   // tab id -> [{ el, cleanup, page }]
 let activeTab = 'home';
-const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// window.__verseShell: running inside the native iOS shell (ios/), which counts as installed.
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || window.__verseShell === true;
 if (standalone) document.documentElement.classList.add('standalone');
 // Detect iOS's short home-screen viewport (WebKit bug 301994): the page ends
 // well above the screen's bottom edge. See html.short-vp in app.css.

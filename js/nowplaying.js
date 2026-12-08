@@ -211,6 +211,9 @@ function preview(zone, f) {
 
 // ---- Open / close ---------------------------------------------------------------------------
 
+// The native shell (ios/) draws the status bar itself; Now Playing is dark.
+const shellStatusBar = (style) => window.webkit?.messageHandlers?.verse?.postMessage({ statusBar: style });
+
 export function open() {
   if (!P.current() || isOpen) return;
   isOpen = true;
@@ -218,6 +221,7 @@ export function open() {
   np.classList.add('open');
   app.classList.add('np-open');
   document.documentElement.classList.add('np-page');
+  shellStatusBar('light');
   if (mode === 'lyrics') renderLyrics();
   if (mode === 'queue') renderQueue();
 }
@@ -229,6 +233,7 @@ export function close() {
   np.classList.remove('open');
   app.classList.remove('np-open');
   document.documentElement.classList.remove('np-page');
+  shellStatusBar('auto');
   np.querySelector('.np-inner').style.transform = '';
 }
 

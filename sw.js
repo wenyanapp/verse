@@ -6,7 +6,7 @@
 // VERSION is stamped by build.sh from a hash of the shell files. Deploy only
 // after running it, or devices keep the previous build.
 
-const VERSION = 'c650a65d22';
+const VERSION = '101b602b12';
 const SHELL = `verse-shell-${VERSION}`;
 const API = 'verse-api';
 const IMG = 'verse-img';

@@ -47,6 +47,18 @@ account (ids in `worker/wrangler.jsonc` and `relay/verse_relay.py`).
   version). `js/sync.js` merges record by record; a fresh install gets its
   library back and downloads its songs again.
 
+## Native shell (iOS)
+
+`ios/` is a small WKWebView app (`com.wenyan.verse`) around the relay copy.
+It exists because iOS shows a Home Screen web app's playback in the Dynamic
+Island even while the app is open; a native app in front does not get it.
+The page knows it runs there through `window.__verseShell` (it then counts
+as installed) and asks the shell for a light status bar over Now Playing.
+Service workers work because the relay host is listed in `WKAppBoundDomains`.
+Build and install with `./ios/install.sh` (XcodeGen, free-team signing): the
+profile lasts 7 days, so run it again to renew. Storage is the shell's own:
+it does not share the Safari or Home Screen copy's library, except through sync.
+
 ## Layout
 
 Plain ES modules, no build step.
