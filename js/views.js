@@ -7,6 +7,7 @@ import { t, genreName } from './i18n.js';
 import * as lib from './library.js';
 import * as P from './player.js';
 import * as bili from './bili.js';
+import * as yt from './yt.js';
 import { currentUser, signOut } from './auth.js';
 import { MIRROR, onMirror } from './config.js';
 import {
@@ -209,6 +210,7 @@ function playButtons(getTracks) {
 
 export async function collection(page, p, nav) {
   if (String(p.id).startsWith('bv:')) return biliAlbum(page, { bvid: p.id.slice(3), item: p.item }, nav);
+  if (String(p.id).startsWith('yta:')) return ytAlbum(page, { browseId: p.id.slice(4), item: p.item }, nav);
   const body = page.body;
   page.compact(p.item?.title || '');
   body.innerHTML = `<div class="detail-hero">${skeletonShelf(1)}</div>${skeletonRows(8)}`;
@@ -644,14 +646,14 @@ export async function search(page, _p, nav) {
   page.large(t('search'));
   const body = page.body;
   const bar = h(`<div class="searchbar"><div class="search-field">${icon('search')}<input type="search" placeholder="${esc(t('searchPlaceholder'))}" autocomplete="off" autocorrect="off" enterkeyhint="search"><button class="search-clear" hidden>${icon('close')}</button></div>
-    <div class="segmented" role="tablist"><button data-src="audius">Audius</button><button data-src="bili">${esc(t('bilibili'))}</button><i class="seg-thumb"></i></div></div>`);
+    <div class="segmented" role="tablist"><button data-src="audius">Audius</button><button data-src="yt">${esc(t('youtube'))}</button><button data-src="bili">${esc(t('bilibili'))}</button><i class="seg-thumb"></i></div></div>`);
   const { db } = await import('./db.js');
   let source = await db.kvGet('searchSource', 'audius');
   const seg = bar.querySelector('.segmented');
   const syncSeg = () => {
     seg.dataset.on = source;
     seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.src === source));
-    bar.querySelector('input').placeholder = source === 'bili' ? t('searchBiliPlaceholder') : t('searchPlaceholder');
+    bar.querySelector('input').placeholder = t({ bili: 'searchBiliPlaceholder', yt: 'searchYtPlaceholder' }[source] || 'searchPlaceholder');
   };
   syncSeg();
   seg.addEventListener('click', (e) => {
@@ -701,6 +703,7 @@ export async function search(page, _p, nav) {
     if (!navigator.onLine) { results.replaceChildren(offlineBanner()); return; }
     results.innerHTML = skeletonRows(6);
     if (source === 'bili') return runBili(q, my);
+    if (source === 'yt') return runYt(q, my);
     let r;
     try { r = await api.search(q); } catch { if (my === seq) results.replaceChildren(errorState(run)); return; }
     if (my !== seq) return;
@@ -736,6 +739,28 @@ export async function search(page, _p, nav) {
     if (songs.length > 8) {
       const s = shelf(t('songs'), `<div class="list">${songs.slice(8).map((tr, i) => trackRow(tr, i + 8)).join('')}</div>`);
       bindTracks(s, () => songs, { nav });
+      frag.appendChild(s);
+    }
+    results.replaceChildren(frag);
+  };
+
+  // YouTube Music search: songs, then albums.
+  const runYt = async (q, my) => {
+    let r;
+    try { r = await yt.search(q); } catch (e) { if (my === seq) results.replaceChildren(errorState(run, e)); return; }
+    if (my !== seq) return;
+    if (!r.songs.length && !r.albums.length) return results.replaceChildren(emptyState('search', t('noResults'), t('noResultsFor', q)));
+    const frag = document.createDocumentFragment();
+    if (r.songs.length) {
+      const list = h(`<div class="list">${r.songs.map((tr, i) => trackRow(tr, i, { sub: [tr.artist, tr.album].filter(Boolean).join(' · ') })).join('')}</div>`);
+      bindTracks(list, () => r.songs, { nav });
+      list.addEventListener('click', () => pushRecent(q));
+      frag.append(h(`<header class="shelf-head"><h2>${esc(t('songs'))}</h2></header>`), list);
+    }
+    if (r.albums.length) {
+      const s = shelf(t('albums'), cards(r.albums, 'album'));
+      bindCards(s, nav, Object.fromEntries(r.albums.map((x) => [x.id, x])));
+      s.addEventListener('click', () => pushRecent(q));
       frag.appendChild(s);
     }
     results.replaceChildren(frag);
@@ -790,7 +815,7 @@ export async function search(page, _p, nav) {
     onLongPress(el, '.row.video', (row) => videoMenu(row, list[+row.dataset.i]));
   };
 
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, source === 'bili' ? 550 : 300); });
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, source === 'audius' ? 300 : 550); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { input.blur(); clearTimeout(timer); run(); const q = input.value.trim(); if (q) pushRecent(q); } });
   clear.addEventListener('click', () => { input.value = ''; run(); input.focus(); });
   page.onShow = () => { if (!input.value) idle(); };
@@ -831,6 +856,47 @@ export async function biliAlbum(page, p, nav) {
     page.setActions([
       { icon: lib.isSaved(key) ? 'downloaded' : 'plus', action: async (b) => {
         const on = await lib.toggleSaved(key, album);
+        b.innerHTML = icon(on ? 'downloaded' : 'plus');
+        toast(on ? t('addToLibrary') : t('removeFromLibrary'), on ? 'downloaded' : 'minusCircle');
+      } },
+      { icon: 'more', action: (b) => menu(b, [[
+        { label: t('playNext'), icon: 'playNext', action: () => P.playNext(tracks) },
+        { label: t('playLast'), icon: 'playLast', action: () => P.playLater(tracks) },
+      ], [
+        { label: t('addToPlaylist'), icon: 'addToList', action: () => addToPlaylistSheet(tracks) },
+        { label: t('download'), icon: 'download', action: () => { tracks.forEach((x) => lib.download(x)); toast(t('downloading'), 'download'); } },
+      ]]) },
+    ]);
+  });
+}
+
+// ---- YouTube Music album -----------------------------------------------------------------------
+
+export async function ytAlbum(page, p, nav) {
+  const body = page.body;
+  page.compact(p.item?.title || '');
+  body.innerHTML = `<div class="detail-hero">${skeletonShelf(1)}</div>${skeletonRows(8)}`;
+  await guarded(page, async () => {
+    const { album, tracks, description } = await yt.album(p.browseId);
+    page.setTitle(album.title);
+    const key = `pl:${album.id}`;
+    const total = tracks.reduce((s, x) => s + x.duration, 0);
+    body.innerHTML = '';
+    body.append(h(`<header class="detail-hero">
+      ${art(album.art, 'l', { cls: 'hero-art' })}
+      <h1 class="hero-title">${esc(album.title)}</h1>
+      <div class="hero-artist accent">${esc(album.artist)}</div>
+      <div class="hero-meta">${esc([album.type, year(album.released)].filter(Boolean).join(' · '))}</div>
+    </header>`), playButtons(() => tracks));
+    if (description) body.appendChild(h(`<p class="hero-desc">${esc(description)}</p>`));
+    const list = h(`<div class="list numbered">${tracks.map((tr, i) => trackRow(tr, i, { num: true, showArt: false, sub: tr.artist === album.artist ? '' : tr.artist })).join('')}</div>`);
+    bindTracks(list, () => tracks, { nav });
+    body.append(list, h(`<p class="list-foot">${esc(t('songsN', tracks.length))}, ${esc(fmtTotal(total))}</p>`));
+
+    const item = { ...album, count: tracks.length };
+    page.setActions([
+      { icon: lib.isSaved(key) ? 'downloaded' : 'plus', action: async (b) => {
+        const on = await lib.toggleSaved(key, item);
         b.innerHTML = icon(on ? 'downloaded' : 'plus');
         toast(on ? t('addToLibrary') : t('removeFromLibrary'), on ? 'downloaded' : 'minusCircle');
       } },

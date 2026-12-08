@@ -13,6 +13,10 @@ Live: https://wenyanapp.github.io/verse/
 - **Bilibili**: video search and playback through `relay/` (see Backend).
   Multi-part videos open as albums. Audio streams straight from Bilibili's CDN
   with no Referer (hence `<meta name="referrer" content="no-referrer">`).
+- **YouTube Music**: songs, albums and radio (autoplay) through `relay/`
+  (ytmusicapi + yt-dlp). YouTube binds stream URLs to the requesting IP, so
+  the relay proxies the audio (`/yt/stream`, signed links, 1 MB upstream
+  ranges, waiting for the URL's `available_at`).
 - **Lyrics**: [LRCLIB](https://lrclib.net), synced LRC when available.
 
 ## Backend
@@ -50,6 +54,7 @@ Plain ES modules, no build step.
 | `js/db.js` | IndexedDB (`verse1`; never rename it, see the comment there) |
 | `js/api.js` | Audius + LRCLIB clients and normalisation |
 | `js/bili.js` | Bilibili client (via the relay), parts → album tracks |
+| `js/yt.js` | YouTube Music client (via the relay): search, albums, radio, streams |
 | `js/auth.js` | GitHub Device Flow sign-in, authenticated backend fetch |
 | `js/config.js` | Worker and relay URLs |
 | `sw.js` | shell precache, catalog network-first, artwork cache-first |

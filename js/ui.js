@@ -289,6 +289,7 @@ export function trackMenu(anchor, tr, { nav, extra = [] } = {}) {
     [
       tr.artistId && nav ? { label: t('goToArtist'), icon: 'person', action: () => nav.push('artist', { id: tr.artistId, name: tr.artist }) } : null,
       tr.src === 'bili' && nav ? { label: t('goToVideo'), icon: 'album', action: () => nav.push('biliAlbum', { bvid: tr.bvid }) } : null,
+      tr.src === 'yt' && tr.albumId && nav ? { label: t('goToAlbum'), icon: 'album', action: () => nav.push('collection', { id: `yta:${tr.albumId}` }) } : null,
       ...extra,
     ],
   ], { header });

@@ -4,6 +4,7 @@
 
 import { api } from './api.js';
 import * as bili from './bili.js';
+import * as yt from './yt.js';
 import { db } from './db.js';
 import { audioBlob, isDownloaded, localArt, recordPlay } from './library.js';
 
@@ -65,9 +66,9 @@ async function load(autoPlay = true, startAt = 0) {
     if (blob) src = st.blobUrl = URL.createObjectURL(blob);
   }
   st.resumeAt = 0;
-  // A Bilibili track restored at launch resolves its stream on Play, so a
-  // launch with Tailscale off does not greet the user with an error.
-  if (!src && !autoPlay && bili.isBili(t)) {
+  // A relay track (Bilibili, YouTube) restored at launch resolves its stream
+  // on Play, so a launch with Tailscale off does not greet the user with an error.
+  if (!src && !autoPlay && (bili.isBili(t) || yt.isYt(t))) {
     audio.removeAttribute('src');
     st.resumeAt = startAt;
     st.loading = false;
@@ -83,7 +84,7 @@ async function load(autoPlay = true, startAt = 0) {
       return skipUnavailable();
     }
     try {
-      src = bili.isBili(t) ? await bili.streamUrl(t) : api.streamUrl(t.id);
+      src = bili.isBili(t) ? await bili.streamUrl(t) : yt.isYt(t) ? await yt.streamUrl(t) : api.streamUrl(t.id);
     } catch (e) {
       console.warn('stream lookup failed', e);
       emit('error', { reason: e.code === 'relay_unreachable' ? 'relay' : 'load', track: t });
@@ -251,6 +252,15 @@ async function extendWithSimilar() {
   const seen = new Set(st.list.map((t) => t.id));
   let pool = [];
   try {
+    if (yt.isYt(cur)) {
+      // YouTube Music's own radio, in its order: it is already a mix.
+      const fresh = (await yt.radio(cur)).filter((t) => !seen.has(t.id)).slice(0, 15);
+      if (!fresh.length) return false;
+      st.list.push(...fresh);
+      st.original?.push(...fresh);
+      emit('queue');
+      return true;
+    }
     pool = cur.genre ? await api.trending({ genre: cur.genre, time: 'month' }) : [];
     if (pool.filter((t) => !seen.has(t.id)).length < 5) pool = pool.concat(await api.lucky());
   } catch { return false; }
@@ -313,6 +323,9 @@ audio.addEventListener('playing', () => {
   positionState();
   const t = current();
   if (t && st.recorded !== t.id) { st.recorded = t.id; recordPlay(t); }
+  // Warm the relay for the next YouTube song: its stream takes seconds to set up.
+  const nx = st.list[st.index + 1];
+  if (yt.isYt(nx) && !isDownloaded(nx.id) && navigator.onLine) yt.prefetch(nx);
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
 });
 audio.addEventListener('pause', () => {
@@ -342,6 +355,17 @@ audio.addEventListener('error', async () => {
       await audio.play();
       return;
     } catch (e) { console.warn('mp4 fallback failed', e); }
+  }
+  // A YouTube stream link can go stale (relay restarted, upstream rotated): ask once more.
+  if (yt.isYt(t) && !st.triedMp4 && !isDownloaded(t.id) && navigator.onLine) {
+    st.triedMp4 = true;
+    try {
+      const at = audio.currentTime || 0;
+      audio.src = await yt.streamUrl(t, { fresh: true });
+      if (at) audio.addEventListener('loadedmetadata', () => { audio.currentTime = at; }, { once: true });
+      await audio.play();
+      return;
+    } catch (e) { console.warn('stream retry failed', e); }
   }
   st.loading = false;
   emit('error', { reason: 'load', track: current() });

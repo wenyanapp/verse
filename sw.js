@@ -6,7 +6,7 @@
 // VERSION is stamped by build.sh from a hash of the shell files. Deploy only
 // after running it, or devices keep the previous build.
 
-const VERSION = 'ae6929c956';
+const VERSION = 'e43bb34d69';
 const SHELL = `verse-shell-${VERSION}`;
 const API = 'verse-api';
 const IMG = 'verse-img';
@@ -15,7 +15,7 @@ const KEEP = [SHELL, API, IMG];
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/api.js', 'js/db.js', 'js/i18n.js', 'js/icons.js', 'js/library.js',
-  'js/nowplaying.js', 'js/player.js', 'js/ui.js', 'js/views.js', 'js/auth.js', 'js/bili.js', 'js/config.js',
+  'js/nowplaying.js', 'js/player.js', 'js/ui.js', 'js/views.js', 'js/auth.js', 'js/bili.js', 'js/yt.js', 'js/config.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
@@ -80,8 +80,8 @@ self.addEventListener('fetch', (e) => {
   // The Worker and the relay are authenticated and never cached here.
   if (url.hostname.endsWith('.workers.dev') || url.origin === location.origin) return;
 
-  // Artwork: Audius content nodes and Bilibili covers (hdslb.com).
-  if (/\/content\/[^/]+\/(150x150|480x480|1000x1000|640x|2000x)\.jpg$/.test(url.pathname) || /(^|\.)hdslb\.com$/.test(url.hostname)) {
+  // Artwork: Audius content nodes, Bilibili covers (hdslb.com), YouTube Music art.
+  if (/\/content\/[^/]+\/(150x150|480x480|1000x1000|640x|2000x)\.jpg$/.test(url.pathname) || /(^|\.)(hdslb|googleusercontent|ytimg)\.com$/.test(url.hostname)) {
     e.respondWith((async () => {
       const hit = await caches.match(req, { cacheName: IMG });
       if (hit) return hit;

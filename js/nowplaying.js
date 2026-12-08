@@ -127,6 +127,7 @@ export function initNowPlaying(navigator_) {
     const tr = P.current();
     if (tr?.artistId) { close(); nav.push('artist', { id: tr.artistId, name: tr.artist }); }
     else if (tr?.src === 'bili') { close(); nav.push('biliAlbum', { bvid: tr.bvid }); }
+    else if (tr?.src === 'yt' && tr.albumId) { close(); nav.push('collection', { id: `yta:${tr.albumId}` }); }
   });
   const favFn = async () => {
     const tr = P.current(); if (!tr) return;

@@ -6,7 +6,9 @@ After=network-online.target tailscaled.service
 # The Tailscale address: reachable only from devices on the tailnet.
 Environment=VERSE_RELAY_HOST=100.82.152.68
 Environment=VERSE_RELAY_TLS_DOMAIN=wenyan-hp-z2-tower-g9-workstation-desktop-pc.taildce260.ts.net
-ExecStart=/usr/bin/python3 -u %h/.local/share/verse-relay/verse_relay.py
+# deno (in ~/.local/bin) lets yt-dlp solve YouTube's JS challenges.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/verse-relay/venv/bin/python -u %h/.local/share/verse-relay/verse_relay.py
 Restart=always
 RestartSec=10
 

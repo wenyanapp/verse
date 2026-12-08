@@ -5,6 +5,7 @@
 import { db, persistStorage } from './db.js';
 import { api } from './api.js';
 import * as bili from './bili.js';
+import * as yt from './yt.js';
 
 export const bus = new EventTarget();
 const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
@@ -25,7 +26,7 @@ export async function initLibrary() {
 const strip = (t) => ({
   id: t.id, title: t.title, artist: t.artist, artistId: t.artistId || '', art: t.art,
   duration: t.duration, genre: t.genre || '', mood: t.mood || '', released: t.released || '',
-  ...(t.src ? { src: t.src, bvid: t.bvid, cid: t.cid, uploader: t.uploader || '', album: t.album || '' } : {}),
+  ...(t.src ? { src: t.src, bvid: t.bvid, cid: t.cid, videoId: t.videoId, albumId: t.albumId || '', uploader: t.uploader || '', album: t.album || '' } : {}),
 });
 
 async function upsertTrack(t, patch = {}) {
@@ -145,7 +146,7 @@ export async function download(t) {
   downloading.set(t.id, 0);
   emit('download', { id: t.id, p: 0 });
   try {
-    const url = bili.isBili(t) ? await bili.streamUrl(t) : api.streamUrl(t.id);
+    const url = bili.isBili(t) ? await bili.streamUrl(t) : yt.isYt(t) ? await yt.streamUrl(t) : api.streamUrl(t.id);
     const res = await fetch(url, { referrerPolicy: 'no-referrer' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const total = +res.headers.get('content-length') || 0;
@@ -164,7 +165,7 @@ export async function download(t) {
       }
     }
     // Bilibili serves its audio-only DASH file as video/mp4; label it as audio.
-    const type = bili.isBili(t) ? 'audio/mp4' : (res.headers.get('content-type') || 'audio/mpeg');
+    const type = bili.isBili(t) || yt.isYt(t) ? 'audio/mp4' : (res.headers.get('content-type') || 'audio/mpeg');
     const blob = new Blob(chunks, { type });
     await db.put('audio', { id: t.id, blob, size: blob.size, saved: Date.now() });
     if (t.art?.m) {

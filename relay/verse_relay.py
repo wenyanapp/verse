@@ -20,13 +20,25 @@ Browsers refuse requests from a public site (wenyanapp.github.io) to a
 private address such as a Tailscale 100.x one, so the Pages copy can never
 reach this relay; opened from here, app and relay share one origin.
 
-Standard library only (the office PC has Python 3.10 and Node 12).
+YouTube Music is here too: search, albums and radio through ytmusicapi, and
+audio through yt-dlp. YouTube's stream URLs are bound to the IP that asked
+for them, so for YouTube the audio does pass through: /yt/stream proxies it in
+1 MB ranges. A fresh stream URL answers 403 until its `available_at`, about
+five seconds after it is issued, so the first bytes wait for that. The
+<audio> element cannot send a token, so stream links carry an HMAC signature
+instead.
+
+Runs in its own venv (Python 3.12, yt-dlp nightly, ytmusicapi); yt-dlp needs
+deno on PATH to solve YouTube's JS challenges.
 """
 
+import concurrent.futures
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import ssl
 import subprocess
 import threading
@@ -223,6 +235,159 @@ def bili_audio(bvid, cid, mp4=False):
             "kind": "dash", "bandwidth": a.get("bandwidth"), "codecs": a.get("codecs"), "expires": expires}
 
 
+# ---- YouTube Music ---------------------------------------------------------------------------
+
+def stream_key():
+    """Kept on disk so stream links survive a relay restart."""
+    path = os.path.join(CERT_DIR, "stream.key")
+    if not os.path.exists(path):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32))
+    with open(path) as f:
+        return bytes.fromhex(f.read().strip())
+
+
+STREAM_KEY = stream_key()
+VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def sign(vid, exp):
+    return hmac.new(STREAM_KEY, f"{vid}:{exp}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def ytm(hl):
+    from ytmusicapi import YTMusic
+    return YTMusic(language="zh_CN" if hl == "zh" else "en", location="FI")
+
+
+def sized(u, n):
+    return re.sub(r"=w\d+-h\d+[^&?]*", f"=w{n}-h{n}-l90-rj", u)
+
+
+def yt_art(thumbs):
+    if not thumbs:
+        return None
+    u = thumbs[-1]["url"]
+    if re.search(r"=w\d+-h\d+", u):
+        return {"s": sized(u, 120), "m": sized(u, 544), "l": sized(u, 1200)}
+    return {"s": u, "m": u, "l": u}
+
+
+def clock(s):
+    if isinstance(s, (int, float)):
+        return int(s)
+    return seconds(s)
+
+
+def yt_song(x, album=None):
+    vid = x.get("videoId")
+    if not vid:
+        return None
+    artists = [a for a in (x.get("artists") or []) if a.get("name")]
+    alb = x.get("album") or {}
+    if isinstance(alb, str):  # album pages give the album name as a string
+        alb = {"name": alb}
+    return {
+        "videoId": vid, "title": x.get("title") or "",
+        "artist": " & ".join(a["name"] for a in artists) or (album or {}).get("artist", ""),
+        "artistId": next((a["id"] for a in artists if a.get("id")), ""),
+        "album": alb.get("name") or (album or {}).get("title", ""),
+        "albumId": alb.get("id") or (album or {}).get("id", ""),
+        "duration": clock(x.get("duration_seconds") or x.get("duration") or x.get("length") or 0),
+        "art": yt_art(x.get("thumbnails") or x.get("thumbnail")) or (album or {}).get("art"),
+        "explicit": bool(x.get("isExplicit")),
+    }
+
+
+def yt_search(q, hl):
+    api = ytm(hl)
+    with concurrent.futures.ThreadPoolExecutor(2) as ex:
+        songs = ex.submit(api.search, q, filter="songs", limit=20)
+        albums = ex.submit(api.search, q, filter="albums", limit=10)
+        songs, albums = songs.result(), albums.result()
+    return {
+        "songs": [x for x in (yt_song(s) for s in songs) if x],
+        "albums": [{
+            "id": a["browseId"], "title": a.get("title") or "",
+            "artist": " & ".join(r["name"] for r in (a.get("artists") or []) if r.get("name")),
+            "year": a.get("year") or "", "type": a.get("type") or "", "art": yt_art(a.get("thumbnails")),
+        } for a in albums if a.get("browseId")],
+    }
+
+
+def yt_album(browse_id, hl):
+    a = ytm(hl).get_album(browse_id)
+    album = {
+        "id": browse_id, "title": a.get("title") or "",
+        "artist": " & ".join(r["name"] for r in (a.get("artists") or []) if r.get("name")),
+        "year": a.get("year") or "", "type": a.get("type") or "", "art": yt_art(a.get("thumbnails")),
+        "description": a.get("description") or "",
+    }
+    album["tracks"] = [x for x in (yt_song(t, album) for t in a.get("tracks") or []) if x]
+    return album
+
+
+def yt_radio(vid, hl):
+    w = ytm(hl).get_watch_playlist(videoId=vid, limit=30)
+    return {"tracks": [x for x in (yt_song(t) for t in (w.get("tracks") or [])[1:]) if x]}
+
+
+_resolved = {}  # videoId -> (upstream url, size, expires, available_at)
+_resolve_lock = threading.Lock()
+
+
+def yt_resolve(vid, force=False):
+    with _resolve_lock:
+        hit = _resolved.get(vid)
+    if hit and not force and hit[2] - 900 > time.time():
+        return hit
+    import yt_dlp
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
+            "format": "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"}
+    with yt_dlp.YoutubeDL(opts) as y:
+        info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+    url = info["url"]
+    m = re.search(r"[?&]expire=(\d+)", url)
+    expires = int(m.group(1)) if m else int(time.time()) + 3 * 3600
+    size = info.get("filesize") or 0
+    if not size:
+        wait_until(info.get("available_at") or 0)
+        size = upstream_size(url)
+    hit = (url, size, expires, info.get("available_at") or 0)
+    with _resolve_lock:
+        _resolved[vid] = hit
+    return hit
+
+
+def wait_until(t):
+    delay = t - time.time()
+    if delay > 0:
+        time.sleep(min(delay, 15))
+
+
+def upstream_get(url, start, end):
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Range": f"bytes={start}-{end}"})
+    return urllib.request.urlopen(req, timeout=20)
+
+
+def upstream_size(url):
+    with upstream_get(url, 0, 0) as res:
+        m = re.search(r"/(\d+)$", res.headers.get("Content-Range", ""))
+        return int(m.group(1)) if m else 0
+
+
+def yt_audio(vid):
+    if not VIDEO_ID.match(vid or ""):
+        raise HttpError(400, "bad_id", "Bad video id")
+    yt_resolve(vid)  # resolve now, so a failure surfaces here and the stream starts at once
+    exp = int(time.time()) + 6 * 3600
+    return {"url": f"/yt/stream/{vid}.m4a?exp={exp}&sig={sign(vid, exp)}", "kind": "m4a", "expires": exp * 1000}
+
+
+CHUNK = 1 << 20
+
+
 # ---- HTTP --------------------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
@@ -263,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.end_headers()
         if path.startswith(APP_PREFIX):
             return self.mirror(path[len(APP_PREFIX):])
+        if path.startswith("/yt/stream/"):
+            return self.yt_stream(path[len("/yt/stream/"):].removesuffix(".m4a"), q)
         try:
             if path == "/health":
                 return self.send(200, {"ok": True})
@@ -276,6 +443,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, cached(f"v:{q.get('bvid')}", 3600, lambda: bili_view(q.get("bvid"))))
             if path == "/bili/audio":
                 return self.send(200, bili_audio(q.get("bvid"), q.get("cid"), mp4=bool(q.get("mp4"))))
+            hl = "zh" if q.get("hl") == "zh" else "en"
+            if path == "/yt/search":
+                key = f"ys:{hl}:{q.get('q', '')}"
+                return self.send(200, cached(key, 600, lambda: yt_search(q.get("q", ""), hl)))
+            if path == "/yt/album":
+                return self.send(200, cached(f"ya:{hl}:{q.get('id')}", 3600, lambda: yt_album(q.get("id"), hl)))
+            if path == "/yt/radio":
+                return self.send(200, cached(f"yr:{hl}:{q.get('id')}", 600, lambda: yt_radio(q.get("id"), hl)))
+            if path == "/yt/audio":
+                return self.send(200, yt_audio(q.get("id")))
             raise HttpError(404, "not_found", "No such route")
         except HttpError as e:
             self.send(e.status, {"error": e.code, "message": e.message})
@@ -301,6 +478,64 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(body)
+
+    def yt_stream(self, vid, q):
+        """Signed link → the audio bytes, honouring Range, fetched upstream in 1 MB pieces."""
+        try:
+            exp = int(q.get("exp", "0"))
+        except ValueError:
+            exp = 0
+        if not VIDEO_ID.match(vid) or exp < time.time() or not hmac.compare_digest(q.get("sig", ""), sign(vid, exp)):
+            return self.send(403, {"error": "bad_link"})
+        try:
+            url, size, _, available_at = yt_resolve(vid)
+            wait_until(available_at)
+        except Exception as e:
+            return self.send(502, {"error": "upstream", "message": str(e)})
+        m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+        start, end = 0, size - 1
+        if m and m.group(1):
+            start = int(m.group(1))
+            if m.group(2):
+                end = min(int(m.group(2)), size - 1)
+        elif m and m.group(2):  # suffix range: the last N bytes
+            start = max(0, size - int(m.group(2)))
+        if start > end:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        self.send_response(206 if m else 200)
+        self.cors()  # downloads read it with fetch()
+        self.send_header("Content-Type", "audio/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if m:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "private, max-age=3600")
+        self.end_headers()
+        pos, retried = start, False
+        while pos <= end:
+            stop = min(pos + CHUNK - 1, end)
+            try:
+                with upstream_get(url, pos, stop) as res:
+                    data = res.read()
+            except urllib.error.HTTPError as e:
+                if e.code == 403 and not retried:  # link expired or rotated: resolve again once
+                    retried = True
+                    url, _, _, available_at = yt_resolve(vid, force=True)
+                    wait_until(available_at)
+                    continue
+                return
+            except Exception:
+                return
+            if not data:
+                return
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                return  # the player moved on
+            pos += len(data)
 
     def log_message(self, fmt, *args):
         # One line per request without query strings (they hold search terms).

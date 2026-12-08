@@ -673,12 +673,13 @@ img { display: block; }
 
 /* ---- Search source switch & video rows -------------------------------------------------------------------- */
 
-.segmented { position: relative; display: grid; grid-template-columns: 1fr 1fr; height: 34px; margin-top: 10px; padding: 2px; border-radius: 17px; background: var(--fill); }
+.segmented { position: relative; display: grid; grid-template-columns: 1fr 1fr 1fr; height: 34px; margin-top: 10px; padding: 2px; border-radius: 17px; background: var(--fill); }
 .segmented button { position: relative; z-index: 1; text-align: center; font-size: 14px; font-weight: 500; border-radius: 15px; color: var(--label); transition: color .2s; }
 .segmented button.on { font-weight: 600; }
-.seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 15px; background: var(--bg); box-shadow: 0 2px 8px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .04); transition: transform .35s var(--spring); }
+.seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / 3); border-radius: 15px; background: var(--bg); box-shadow: 0 2px 8px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .04); transition: transform .35s var(--spring); }
 @media (prefers-color-scheme: dark) { .seg-thumb { background: #636366; } }
-.segmented[data-on="bili"] .seg-thumb { transform: translateX(100%); }
+.segmented[data-on="yt"] .seg-thumb { transform: translateX(100%); }
+.segmented[data-on="bili"] .seg-thumb { transform: translateX(200%); }
 
 .row.video { min-height: 84px; align-items: center; }
 .row-thumb { position: relative; width: 112px; flex: none; }
