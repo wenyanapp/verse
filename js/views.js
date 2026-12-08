@@ -369,7 +369,37 @@ export async function collection(page, p, nav) {
 
 // ---- Artist ---------------------------------------------------------------------------------------------
 
+// The artist header: full-bleed photo, name, play button, then a line with
+// the audience and a Follow button (followed artists show in Library).
+function artistHead(page, a, audience, play) {
+  const key = `ar:${a.id}`;
+  const hero = h(`<header class="artist-hero">
+      ${art(a.art, 'l', { cls: 'artist-img', ph: 'person' })}
+      <div class="artist-shade"></div>
+      <div class="artist-name-row">
+        <h1>${esc(a.name)}</h1>
+        <button class="play-fab" aria-label="${esc(t('play'))}">${icon('play')}</button>
+      </div>
+    </header>`);
+  hero.querySelector('.play-fab').addEventListener('click', play);
+  page.body.appendChild(hero);
+  page.watchHero(hero);
+  const meta = h(`<div class="artist-meta"><span>${esc(audience)}</span>
+      <button class="pill small ${lib.isSaved(key) ? 'on' : ''}">${esc(lib.isSaved(key) ? t('following') : t('follow'))}</button></div>`);
+  const fb = meta.querySelector('button');
+  fb.addEventListener('click', async () => {
+    const on = await lib.toggleSaved(key, a);
+    fb.classList.toggle('on', on);
+    fb.textContent = on ? t('following') : t('follow');
+  });
+  page.body.appendChild(meta);
+}
+
+const bioShelf = (text, dim = '') => h(`<section class="shelf"><header class="shelf-head"><h2>${esc(t('about'))}</h2></header><p class="bio">${esc(text)}</p>${dim ? `<p class="bio dim">${esc(dim)}</p>` : ''}</section>`);
+
 export async function artist(page, p, nav) {
+  if (String(p.id).startsWith('ytc:')) return ytArtist(page, p, nav);
+  if (String(p.id).startsWith('bu:')) return biliArtist(page, p, nav);
   const body = page.body;
   page.compact(p.name || '', { overlay: true });
   body.innerHTML = `<div class="artist-hero skel"></div>${skeletonRows(5)}`;
@@ -378,29 +408,8 @@ export async function artist(page, p, nav) {
       api.artist(p.id), api.artistTracks(p.id, 'plays'), api.artistAlbums(p.id), api.artistPlaylists(p.id), api.related(p.id),
     ]);
     page.setTitle(a.name);
-    const key = `ar:${a.id}`;
     body.innerHTML = '';
-    const hero = h(`<header class="artist-hero">
-      ${art(a.art, 'l', { cls: 'artist-img', ph: 'person' })}
-      <div class="artist-shade"></div>
-      <div class="artist-name-row">
-        <h1>${esc(a.name)}</h1>
-        <button class="play-fab" aria-label="${esc(t('play'))}">${icon('play')}</button>
-      </div>
-    </header>`);
-    hero.querySelector('.play-fab').addEventListener('click', () => P.playList(top, 0));
-    body.appendChild(hero);
-    page.watchHero(hero);
-
-    const meta = h(`<div class="artist-meta"><span>${esc(fmtCount(a.followers))} ${esc(t('followers'))}</span>
-      <button class="pill small ${lib.isSaved(key) ? 'on' : ''}">${esc(lib.isSaved(key) ? t('following') : t('follow'))}</button></div>`);
-    const fb = meta.querySelector('button');
-    fb.addEventListener('click', async () => {
-      const on = await lib.toggleSaved(key, a);
-      fb.classList.toggle('on', on);
-      fb.textContent = on ? t('following') : t('follow');
-    });
-    body.appendChild(meta);
+    artistHead(page, a, `${fmtCount(a.followers)} ${t('followers')}`, () => P.playList(top, 0));
 
     if (top.length) {
       const s = shelf(t('topSongs'), rowGrid(top.slice(0, 20)), { onSeeAll: () => nav.push('trackList', { title: `${a.name} · ${t('topSongs')}`, tracks: top }) });
@@ -431,7 +440,91 @@ export async function artist(page, p, nav) {
       bindCards(s, nav);
       body.appendChild(s);
     }
-    if (a.bio) body.appendChild(h(`<section class="shelf"><header class="shelf-head"><h2>${esc(t('artist'))}</h2></header><p class="bio">${esc(a.bio)}</p>${a.location ? `<p class="bio dim">${esc(a.location)}</p>` : ''}</section>`));
+    if (a.bio) body.appendChild(bioShelf(a.bio, a.location));
+  });
+}
+
+// ---- YouTube Music artist ---------------------------------------------------------------------
+
+async function ytArtist(page, p, nav) {
+  const body = page.body;
+  page.compact(p.name || '', { overlay: true });
+  body.innerHTML = `<div class="artist-hero skel"></div>${skeletonRows(5)}`;
+  await guarded(page, async () => {
+    const d = await yt.artist(p.id.slice(4));
+    const a = d.artist;
+    page.setTitle(a.name);
+    body.innerHTML = '';
+    const playAll = async () => {
+      // The artist's full song list when YouTube offers one, else the top five.
+      let tracks = d.songs;
+      if (d.songsPlaylistId) try { tracks = (await yt.playlist(d.songsPlaylistId.slice(4))).tracks; } catch { /* top songs */ }
+      P.playList(tracks, 0);
+    };
+    artistHead(page, a, [a.followers && `${a.followers} ${t('subscribers')}`, d.listeners].filter(Boolean).join(' · '), playAll);
+
+    if (d.songs.length) {
+      const s = shelf(t('topSongs'), rowGrid(d.songs), {
+        onSeeAll: d.songsPlaylistId ? () => nav.push('collection', { id: d.songsPlaylistId }) : null,
+      });
+      bindTracks(s, () => d.songs, { nav });
+      body.appendChild(s);
+    }
+    const collections = (title, items) => {
+      if (!items.length) return;
+      const s = shelf(title, cards(items, 'album', { sub: '' }));
+      s.querySelectorAll('.card-s').forEach((el, i) => { el.textContent = items[i].year || items[i].type || ''; });
+      bindCards(s, nav, Object.fromEntries(items.map((x) => [x.id, x])));
+      body.appendChild(s);
+    };
+    collections(t('albums'), d.albums);
+    collections(t('singlesEps'), d.singles);
+    if (d.videos.length) {
+      const s = shelf(t('musicVideos'), cards(d.videos, 'track', { sub: '' }));
+      bindCards(s, nav, { tracks: d.videos });
+      body.appendChild(s);
+    }
+    if (d.playlists.length) {
+      const s = shelf(t('featuredOn'), cards(d.playlists, 'playlist', { sub: '' }));
+      bindCards(s, nav, Object.fromEntries(d.playlists.map((x) => [x.id, x])));
+      body.appendChild(s);
+    }
+    if (d.related.length) {
+      const s = shelf(t('similarArtists'), cards(d.related, 'artist'));
+      bindCards(s, nav);
+      body.appendChild(s);
+    }
+    if (d.description) body.appendChild(bioShelf(d.description));
+  });
+}
+
+// ---- Bilibili uploader (UP主) as an artist -------------------------------------------------------
+
+async function biliArtist(page, p, nav) {
+  const body = page.body;
+  page.compact(p.name || '', { overlay: true });
+  body.innerHTML = `<div class="artist-hero skel"></div>${skeletonRows(5)}`;
+  await guarded(page, async () => {
+    const d = await bili.space(p.id.slice(3));
+    const a = d.artist;
+    page.setTitle(a.name);
+    body.innerHTML = '';
+    const popular = [...d.videos].sort((x, y) => y.plays - x.plays);
+    const playVideos = async (videos) => {
+      // Each video's first part, in order; multi-part videos stay albums.
+      const views = await Promise.all(videos.slice(0, 20).map((v) => bili.view(v.bvid).catch(() => null)));
+      const tracks = views.filter(Boolean).map((x) => x.tracks[0]);
+      if (tracks.length) P.playList(tracks, 0); else failToast();
+    };
+    artistHead(page, a, `${fmtCount(a.followers)} ${t('followers')} · ${t('videosN', a.count)}`, () => playVideos(popular));
+
+    if (popular.length) {
+      body.append(h(`<header class="shelf-head"><h2>${esc(t('popular'))}</h2></header>`), biliVideoList(popular.slice(0, 8), nav, { author: false }));
+    }
+    if (d.videos.length) {
+      body.append(h(`<header class="shelf-head"><h2>${esc(t('latestVideos'))}</h2></header>`), biliVideoList(d.videos, nav, { author: false }));
+    }
+    if (d.sign) body.appendChild(bioShelf(d.sign));
   });
 }
 
@@ -864,8 +957,15 @@ export async function search(page, _p, nav) {
     let r;
     try { r = await yt.search(q); } catch (e) { if (my === seq) results.replaceChildren(errorState(run, e)); return; }
     if (my !== seq) return;
-    if (!r.songs.length && !r.albums.length) return results.replaceChildren(emptyState('search', t('noResults'), t('noResultsFor', q)));
+    if (!r.songs.length && !r.albums.length && !r.artists.length) return results.replaceChildren(emptyState('search', t('noResults'), t('noResultsFor', q)));
     const frag = document.createDocumentFragment();
+    if (r.artists[0]) {
+      const a = r.artists[0];
+      const row = h(`<button class="row artist-row"><div class="row-art">${art(a.art, 's', { round: true, ph: 'person' })}</div><div class="row-main"><div class="row-title">${esc(a.name)}</div><div class="row-sub">${esc(t('artist'))}</div></div>${icon('chevronRight', 'chev')}</button>`);
+      row.addEventListener('click', () => { pushRecent(q); nav.push('artist', { id: a.id, name: a.name }); });
+      frag.append(h(`<div class="list"></div>`));
+      frag.lastChild.appendChild(row);
+    }
     if (r.songs.length) {
       const list = h(`<div class="list">${r.songs.map((tr, i) => trackRow(tr, i, { sub: [tr.artist, tr.album].filter(Boolean).join(' · ') })).join('')}</div>`);
       bindTracks(list, () => r.songs, { nav });
@@ -878,6 +978,12 @@ export async function search(page, _p, nav) {
       s.addEventListener('click', () => pushRecent(q));
       frag.appendChild(s);
     }
+    if (r.artists.length > 1) {
+      const s = shelf(t('artists'), cards(r.artists, 'artist'));
+      bindCards(s, nav);
+      s.addEventListener('click', () => pushRecent(q));
+      frag.appendChild(s);
+    }
     results.replaceChildren(frag);
   };
 
@@ -887,47 +993,8 @@ export async function search(page, _p, nav) {
     try { list = await bili.search(q); } catch (e) { if (my === seq) results.replaceChildren(errorState(run, e)); return; }
     if (my !== seq) return;
     if (!list.length) return results.replaceChildren(emptyState('search', t('noResults'), t('noResultsFor', q)));
-    const el = h(`<div class="list videos">${list.map((v, i) => `<div class="row video" data-i="${i}">
-      <div class="row-thumb">${art(v.art && { s: v.pic + '@320w_200h_1c.jpg', m: v.pic + '@320w_200h_1c.jpg' }, 's')}<span class="thumb-dur">${esc(fmtClock(v.duration))}</span></div>
-      <div class="row-main"><div class="row-title two">${esc(v.title)}</div><div class="row-sub">${esc(v.author)} · ${esc(fmtCount(v.plays || 0))}</div></div>
-      <button class="row-more" data-act="more">${icon('more')}</button></div>`).join('')}</div>`);
+    const el = biliVideoList(list, nav, { onTap: () => pushRecent(q) });
     results.replaceChildren(h(`<header class="shelf-head"><h2>${esc(t('bilibili'))}</h2></header>`), el);
-    const openVideo = async (v, row) => {
-      row?.classList.add('busy');
-      try {
-        const d = await bili.view(v.bvid);
-        if (d.tracks.length > 1) nav.push('biliAlbum', { bvid: v.bvid });
-        else P.playList(d.tracks, 0);
-      } catch (e) { failToast(e); }
-      row?.classList.remove('busy');
-    };
-    const videoMenu = async (anchor, v) => {
-      let d;
-      try { d = await bili.view(v.bvid); } catch (e) { return failToast(e); }
-      const tracks = d.tracks;
-      const multi = tracks.length > 1;
-      menu(anchor, [[
-        { label: t('playNext'), icon: 'playNext', action: () => { P.playNext(tracks); toast(t('willPlayNext'), 'playNext'); } },
-        { label: t('playLast'), icon: 'playLast', action: () => { P.playLater(tracks); toast(t('willPlayLast'), 'playLast'); } },
-      ], [
-        { label: t('addToPlaylist'), icon: 'addToList', action: () => addToPlaylistSheet(tracks) },
-        multi
-          ? { label: t('addToLibrary'), icon: 'plus', action: () => lib.toggleSaved(`pl:${d.album.id}`, d.album) }
-          : { label: lib.isLiked(tracks[0].id) ? t('unfavorite') : t('favorite'), icon: 'heart', action: () => lib.toggleLike(tracks[0]) },
-        { label: t('download'), icon: 'download', action: () => { tracks.forEach((x) => lib.download(x)); toast(t('downloading'), 'download'); } },
-      ], [
-        multi ? { label: t('openAlbum', tracks.length), icon: 'album', action: () => nav.push('biliAlbum', { bvid: v.bvid }) } : null,
-      ]], { header: `<div class="menu-head">${art(v.art, 's')}<div><div class="menu-head-t">${esc(v.title)}</div><div class="menu-head-s">${esc(v.author)}${multi ? ' · ' + esc(t('songsN', tracks.length)) : ''}</div></div></div>` });
-    };
-    el.addEventListener('click', (e) => {
-      const row = e.target.closest('.row.video');
-      if (!row || e.defaultPrevented) return;
-      const v = list[+row.dataset.i];
-      pushRecent(q);
-      if (e.target.closest('[data-act="more"]')) videoMenu(e.target.closest('[data-act="more"]'), v);
-      else openVideo(v, row);
-    });
-    onLongPress(el, '.row.video', (row) => videoMenu(row, list[+row.dataset.i]));
   };
 
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, source === 'audius' ? 300 : 550); });
@@ -935,6 +1002,56 @@ export async function search(page, _p, nav) {
   clear.addEventListener('click', () => { input.value = ''; run(); input.focus(); });
   page.onShow = () => { if (!input.value) idle(); };
   await idle();
+}
+
+// ---- Bilibili video rows ------------------------------------------------------------------------
+
+// Videos as rows: a tap plays a single video or opens a multi-part one as an
+// album; the menu adds it to the queue, a playlist or the library.
+function biliVideoList(list, nav, { onTap = () => {}, author = true } = {}) {
+  const el = h(`<div class="list videos">${list.map((v, i) => `<div class="row video" data-i="${i}">
+      <div class="row-thumb">${art(v.art && { s: v.art.s.replace(/@.*$/, '') + '@320w_200h_1c.jpg', m: v.art.s.replace(/@.*$/, '') + '@320w_200h_1c.jpg' }, 's')}<span class="thumb-dur">${esc(fmtClock(v.duration))}</span></div>
+      <div class="row-main"><div class="row-title two">${esc(v.title)}</div><div class="row-sub">${esc([author ? v.author || v.artist : year(v.released), fmtCount(v.plays || 0)].filter(Boolean).join(' · '))}</div></div>
+      <button class="row-more" data-act="more">${icon('more')}</button></div>`).join('')}</div>`);
+  const openVideo = async (v, row) => {
+    row?.classList.add('busy');
+    try {
+      const d = await bili.view(v.bvid);
+      if (d.tracks.length > 1) nav.push('biliAlbum', { bvid: v.bvid });
+      else P.playList(d.tracks, 0);
+    } catch (e) { failToast(e); }
+    row?.classList.remove('busy');
+  };
+  const videoMenu = async (anchor, v) => {
+    let d;
+    try { d = await bili.view(v.bvid); } catch (e) { return failToast(e); }
+    const tracks = d.tracks;
+    const multi = tracks.length > 1;
+    const mid = v.mid || d.video.mid;
+    menu(anchor, [[
+      { label: t('playNext'), icon: 'playNext', action: () => { P.playNext(tracks); toast(t('willPlayNext'), 'playNext'); } },
+      { label: t('playLast'), icon: 'playLast', action: () => { P.playLater(tracks); toast(t('willPlayLast'), 'playLast'); } },
+    ], [
+      { label: t('addToPlaylist'), icon: 'addToList', action: () => addToPlaylistSheet(tracks) },
+      multi
+        ? { label: t('addToLibrary'), icon: 'plus', action: () => lib.toggleSaved(`pl:${d.album.id}`, d.album) }
+        : { label: lib.isLiked(tracks[0].id) ? t('unfavorite') : t('favorite'), icon: 'heart', action: () => lib.toggleLike(tracks[0]) },
+      { label: t('download'), icon: 'download', action: () => { tracks.forEach((x) => lib.download(x)); toast(t('downloading'), 'download'); } },
+    ], [
+      multi ? { label: t('openAlbum', tracks.length), icon: 'album', action: () => nav.push('biliAlbum', { bvid: v.bvid }) } : null,
+      author && mid ? { label: t('goToUploader'), icon: 'person', action: () => nav.push('artist', { id: `bu:${mid}`, name: d.video.author }) } : null,
+    ]], { header: `<div class="menu-head">${art(v.art, 's')}<div><div class="menu-head-t">${esc(v.title)}</div><div class="menu-head-s">${esc(d.video.author)}${multi ? ' · ' + esc(t('songsN', tracks.length)) : ''}</div></div></div>` });
+  };
+  el.addEventListener('click', (e) => {
+    const row = e.target.closest('.row.video');
+    if (!row || e.defaultPrevented) return;
+    const v = list[+row.dataset.i];
+    onTap();
+    if (e.target.closest('[data-act="more"]')) videoMenu(e.target.closest('[data-act="more"]'), v);
+    else openVideo(v, row);
+  });
+  onLongPress(el, '.row.video', (row) => videoMenu(row, list[+row.dataset.i]));
+  return el;
 }
 
 // ---- Bilibili album (a multi-part video) ----------------------------------------------------
@@ -958,9 +1075,10 @@ export async function biliAlbum(page, p, nav) {
     const hero = h(`<header class="detail-hero">
       ${art(album.art, 'l', { cls: 'hero-art' })}
       <h1 class="hero-title">${esc(album.title)}</h1>
-      <div class="hero-artist accent">${esc(album.artist)}</div>
+      <button class="hero-artist accent">${esc(album.artist)}</button>
       <div class="hero-meta">${esc([t('bilibili'), year(album.released)].filter(Boolean).join(' · '))}</div>
     </header>`);
+    if (video.mid) hero.querySelector('.hero-artist').addEventListener('click', () => nav.push('artist', { id: `bu:${video.mid}`, name: video.author }));
     body.append(hero, playButtons(() => tracks));
     if (video.desc && video.desc !== '-') body.appendChild(h(`<p class="hero-desc">${esc(video.desc)}</p>`));
     const multi = tracks.length > 1;
@@ -1001,9 +1119,11 @@ export async function ytCollection(page, p, nav) {
     body.append(h(`<header class="detail-hero">
       ${art(album.art, 'l', { cls: 'hero-art' })}
       <h1 class="hero-title">${esc(album.title)}</h1>
-      <div class="hero-artist accent">${esc(album.artist)}</div>
+      <button class="hero-artist accent">${esc(album.artist)}</button>
       <div class="hero-meta">${esc([isAlbum ? album.type : t('playlist'), year(album.released)].filter(Boolean).join(' · '))}</div>
     </header>`), playButtons(() => tracks));
+    const artistId = album.artistId || (isAlbum && tracks.find((x) => x.artistId)?.artistId);
+    body.querySelector('.hero-artist').addEventListener('click', () => { if (artistId) nav.push('artist', { id: artistId, name: album.artist }); });
     if (description) body.appendChild(h(`<p class="hero-desc">${esc(description)}</p>`));
     const list = isAlbum
       ? h(`<div class="list numbered">${tracks.map((tr, i) => trackRow(tr, i, { num: true, showArt: false, sub: tr.artist === album.artist ? '' : tr.artist })).join('')}</div>`)

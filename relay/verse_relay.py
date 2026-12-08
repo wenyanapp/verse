@@ -152,12 +152,15 @@ def bili_cookie(force=False):
     return cookie
 
 
-def bili(path, params, retry=True):
+def bili(path, params, tries=3):
+    # Risk control answers 412 now and then; a fresh buvid and a short pause
+    # usually get through.
     url = f"https://api.bilibili.com{path}?{urllib.parse.urlencode(params)}"
     status, d = get_json(url, {"User-Agent": BROWSER_UA, "Referer": "https://www.bilibili.com/", "Cookie": bili_cookie()})
-    if (not d or d.get("code") in (-412, -352)) and retry:
+    if (not d or d.get("code") in (-412, -352)) and tries > 1:
         bili_cookie(force=True)
-        return bili(path, params, retry=False)
+        time.sleep(0.5)
+        return bili(path, params, tries - 1)
     if not d:
         raise HttpError(502, "bili_blocked", f"Bilibili {status}")
     if d.get("code") != 0:
@@ -210,6 +213,25 @@ def bili_view(bvid):
         "pic": https(v.get("pic")), "pubdate": v.get("pubdate"), "desc": v.get("desc"), "duration": v.get("duration"),
         "pages": [{"cid": p["cid"], "page": p.get("page"), "part": p.get("part"), "duration": p.get("duration")}
                   for p in (v.get("pages") or [])],
+    }
+
+
+def bili_space(mid):
+    """An uploader: profile card and their latest videos. The archive list
+    comes from the series endpoint, which (unlike /x/space/wbi/arc/search)
+    needs no WBI signature and is not risk-controlled."""
+    card = bili("/x/web-interface/card", {"mid": mid, "photo": "true"})
+    c = card.get("card") or {}
+    d = bili("/x/series/recArchivesByKeywords", {"mid": mid, "keywords": "", "ps": 50, "pn": 1})
+    name = c.get("name") or ""
+    return {
+        "mid": int(mid), "name": name, "face": https(c.get("face")), "sign": c.get("sign") or "",
+        "fans": c.get("fans") or 0, "count": card.get("archive_count") or 0,
+        "videos": [{
+            "bvid": v["bvid"], "title": clean(v.get("title")), "author": name, "mid": int(mid),
+            "pic": https(v.get("pic")), "duration": v.get("duration") or 0,
+            "plays": (v.get("stat") or {}).get("view") or 0, "pubdate": v.get("pubdate"),
+        } for v in d.get("archives") or [] if v.get("bvid")],
     }
 
 
@@ -269,11 +291,15 @@ def sized(u, n):
     return re.sub(r"=w\d+-h\d+[^&?]*", f"=w{n}-h{n}-l90-rj", u)
 
 
-def yt_art(thumbs):
+def yt_art(thumbs, crop=False):
+    """crop=True for artist photos, which come in banner shapes: ask for a square crop."""
     if not thumbs:
         return None
     u = thumbs[-1]["url"]
     if re.search(r"=w\d+-h\d+", u):
+        if crop:
+            u = re.sub(r"=w\d+-h\d+[^&?]*", "=w0-h0-p-l90-rj", u)
+            return {k: u.replace("=w0-h0", f"=w{n}-h{n}") for k, n in (("s", 120), ("m", 544), ("l", 1200))}
         return {"s": sized(u, 120), "m": sized(u, 544), "l": sized(u, 1200)}
     return {"s": u, "m": u, "l": u}
 
@@ -329,6 +355,32 @@ def yt_item(x):
     return None
 
 
+def yt_artist_ref(a):
+    return {"id": a.get("browseId"), "name": a.get("title") or a.get("artist") or "",
+            "art": yt_art(a.get("thumbnails"), crop=True), "followers": a.get("subscribers") or ""}
+
+
+def yt_artist(cid, hl, gl):
+    a = ytm(hl, gl).get_artist(cid)
+    me = {"name": a.get("name") or "", "id": cid}
+    sect = lambda k: (a.get(k) or {}).get("results") or []
+
+    def albums(k):
+        return [yt_album_item({**x, "artists": x.get("artists") or [me]}) for x in sect(k) if x.get("browseId")]
+
+    return {
+        "id": cid, "name": me["name"], "description": a.get("description") or "",
+        "followers": a.get("subscribers") or "", "listeners": a.get("monthlyListeners") or "",
+        "art": yt_art(a.get("thumbnails"), crop=True),
+        "songsPlaylistId": re.sub(r"^VL", "", (a.get("songs") or {}).get("browseId") or ""),
+        "songs": [x for x in (yt_song(t) for t in sect("songs")) if x],
+        "albums": albums("albums"), "singles": albums("singles"),
+        "videos": [x for x in (yt_song(t) for t in sect("videos")) if x],
+        "playlists": [yt_playlist_item(x) for x in sect("playlists") if x.get("playlistId")],
+        "related": [yt_artist_ref(x) for x in sect("related") if x.get("browseId")],
+    }
+
+
 def yt_home(hl, gl):
     shelves = []
     for sh in ytm(hl, gl).get_home(limit=10):
@@ -376,11 +428,13 @@ def yt_playlist(pid, hl):
 
 def yt_search(q, hl):
     api = ytm(hl)
-    with concurrent.futures.ThreadPoolExecutor(2) as ex:
+    with concurrent.futures.ThreadPoolExecutor(3) as ex:
         songs = ex.submit(api.search, q, filter="songs", limit=20)
         albums = ex.submit(api.search, q, filter="albums", limit=10)
-        songs, albums = songs.result(), albums.result()
+        artists = ex.submit(api.search, q, filter="artists", limit=6)
+        songs, albums, artists = songs.result(), albums.result(), artists.result()
     return {
+        "artists": [yt_artist_ref(a) for a in artists if a.get("browseId")],
         "songs": [x for x in (yt_song(s) for s in songs) if x],
         "albums": [{
             "id": a["browseId"], "title": a.get("title") or "",
@@ -394,6 +448,7 @@ def yt_album(browse_id, hl):
     a = ytm(hl).get_album(browse_id)
     album = {
         "id": browse_id, "title": a.get("title") or "",
+        "artistId": next((r["id"] for r in (a.get("artists") or []) if r.get("id")), ""),
         "artist": " & ".join(r["name"] for r in (a.get("artists") or []) if r.get("name")),
         "year": a.get("year") or "", "type": a.get("type") or "", "art": yt_art(a.get("thumbnails")),
         "description": a.get("description") or "",
@@ -515,6 +570,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, cached(key, 600, lambda: bili_search(q.get("q", ""), q.get("page", "1"))))
             if path == "/bili/view":
                 return self.send(200, cached(f"v:{q.get('bvid')}", 3600, lambda: bili_view(q.get("bvid"))))
+            if path == "/bili/space":
+                mid = str(int(q.get("mid", "0")))
+                return self.send(200, cached(f"u:{mid}", 1800, lambda: bili_space(mid)))
             if path == "/bili/audio":
                 return self.send(200, bili_audio(q.get("bvid"), q.get("cid"), mp4=bool(q.get("mp4"))))
             hl = "zh" if q.get("hl") == "zh" else "en"
@@ -532,6 +590,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, cached(key, 600, lambda: yt_search(q.get("q", ""), hl)))
             if path == "/yt/album":
                 return self.send(200, cached(f"ya:{hl}:{q.get('id')}", 3600, lambda: yt_album(q.get("id"), hl)))
+            if path == "/yt/artist":
+                return self.send(200, cached(f"yar:{hl}:{gl}:{q.get('id')}", 3600, lambda: yt_artist(q.get("id"), hl, gl)))
             if path == "/yt/radio":
                 return self.send(200, cached(f"yr:{hl}:{q.get('id')}", 600, lambda: yt_radio(q.get("id"), hl)))
             if path == "/yt/audio":

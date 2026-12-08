@@ -4,7 +4,8 @@
 // the same origin as the app.
 //
 // Track ids are `yt:<videoId>`, album ids `yta:<browseId>`, so neither can
-// collide with Audius or Bilibili ids in the shared library stores.
+// collide with Audius or Bilibili ids in the shared library stores. Artist
+// (channel) ids are `ytc:<channelId>`.
 
 import { api as backend } from './auth.js';
 import { RELAY } from './config.js';
@@ -31,7 +32,7 @@ const trackOf = (s) => ({
   videoId: s.videoId,
   title: s.title,
   artist: s.artist,
-  artistId: '', // the artist page is Audius-only
+  artistId: s.artistId ? `ytc:${s.artistId}` : '',
   album: s.album || '',
   albumId: s.albumId || '',
   art: s.art,
@@ -49,6 +50,8 @@ export const albumOf = (a) => ({
   artist: a.artist,
   art: a.art,
   type: a.type || '',
+  artistId: a.artistId ? `ytc:${a.artistId}` : '',
+  year: a.year || '',
   count: a.tracks?.length || 0,
   released: a.year ? `${a.year}-01-01` : '',
 });
@@ -63,6 +66,15 @@ export const playlistOf = (p) => ({
   art: p.art,
   count: p.tracks?.length || 0,
   released: '',
+});
+
+export const artistOf = (a) => ({
+  id: `ytc:${a.id}`,
+  src: 'yt',
+  channelId: a.id,
+  name: a.name,
+  art: a.art,
+  followers: a.followers || '',
 });
 
 // A home or explore entry: a song (as a track), an album or a playlist.
@@ -100,7 +112,7 @@ export function playlist(id) {
 
 export async function search(q) {
   const d = await api('/yt/search', { q });
-  return { songs: d.songs.map(trackOf), albums: d.albums.map(albumOf) };
+  return { songs: d.songs.map(trackOf), albums: d.albums.map(albumOf), artists: (d.artists || []).map(artistOf) };
 }
 
 const albums = new Map();
@@ -111,6 +123,27 @@ export function album(browseId) {
       .catch((e) => { albums.delete(browseId); throw e; }));
   }
   return albums.get(browseId);
+}
+
+const artists = new Map();
+export function artist(channelId) {
+  if (!artists.has(channelId)) {
+    artists.set(channelId, api('/yt/artist', { id: channelId })
+      .then((a) => ({
+        artist: artistOf(a),
+        description: a.description || '',
+        listeners: a.listeners || '',
+        songsPlaylistId: a.songsPlaylistId ? `ytp:${a.songsPlaylistId}` : '',
+        songs: a.songs.map(trackOf),
+        albums: a.albums.map(albumOf),
+        singles: a.singles.map(albumOf),
+        videos: a.videos.map(trackOf),
+        playlists: a.playlists.map(playlistOf),
+        related: a.related.map(artistOf),
+      }))
+      .catch((e) => { artists.delete(channelId); throw e; }));
+  }
+  return artists.get(channelId);
 }
 
 // "Up next" from YouTube Music's radio for this song, for autoplay.

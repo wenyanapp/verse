@@ -43,7 +43,7 @@ function trackOf(video, page) {
     title,
     artist,
     uploader: video.author,
-    artistId: '',
+    artistId: video.mid ? `bu:${video.mid}` : '',
     album: single ? '' : video.title,
     art: cover(video.pic),
     duration: page.duration || video.duration || 0,
@@ -65,6 +65,21 @@ export function albumOf(video) {
     desc: video.desc || '',
     released: video.pubdate ? new Date(video.pubdate * 1000).toISOString() : '',
   };
+}
+
+// An uploader (UP主), shown as an artist: id `bu:<mid>`.
+const spaces = new Map();
+export function space(mid) {
+  if (!spaces.has(mid)) {
+    spaces.set(mid, api(`/bili/space?mid=${encodeURIComponent(mid)}`)
+      .then((u) => ({
+        artist: { id: `bu:${u.mid}`, src: 'bili', mid: u.mid, name: u.name, art: cover(u.face), followers: u.fans, count: u.count },
+        sign: u.sign,
+        videos: u.videos.map((v) => ({ ...albumOf(v), plays: v.plays, duration: v.duration })),
+      }))
+      .catch((e) => { spaces.delete(mid); throw e; }));
+  }
+  return spaces.get(mid);
 }
 
 export async function search(q, page = 1) {
