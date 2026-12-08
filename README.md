@@ -31,8 +31,9 @@ account (ids in `worker/wrangler.jsonc` and `relay/verse_relay.py`).
   Bilibili answers every Cloudflare IP with HTTP 412, so this runs where it is
   accepted, bound to the Tailscale address with a `tailscale cert`
   certificate: `https://<office-pc>.ts.net:8790`, tailnet only. It checks the
-  same GitHub token itself. Installed at `~/.local/share/verse-relay/` with
-  the unit in `~/.config/systemd/user/`. (`tailscale serve` is not used: the
+  same GitHub token itself. Installed at `~/.local/share/verse-relay/` (own
+  venv: Python 3.12, yt-dlp nightly, ytmusicapi; deno in `~/.local/bin` for
+  yt-dlp) with the unit in `~/.config/systemd/user/`. (`tailscale serve` is not used: the
   existing serve config there can only be changed by root.)
 - Browsers refuse requests from a public site to a private address, so the
   Pages copy cannot reach the relay. The relay therefore also mirrors the app
