@@ -49,7 +49,9 @@ self.addEventListener('fetch', (e) => {
       e.respondWith(caches.match('index.html', { cacheName: SHELL }).then((r) => r || fetch(req)));
       return;
     }
-    e.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req)));
+    // Revalidate on a miss: Pages lets the HTTP cache keep files 10 minutes,
+    // which could pair a new shell with an old module.
+    e.respondWith(caches.match(req, { ignoreSearch: true, cacheName: SHELL }).then((r) => r || fetch(req, { cache: 'no-cache' })));
     return;
   }
 
