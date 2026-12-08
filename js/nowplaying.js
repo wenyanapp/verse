@@ -217,6 +217,7 @@ export function open() {
   np.setAttribute('aria-hidden', 'false');
   np.classList.add('open');
   app.classList.add('np-open');
+  document.documentElement.classList.add('np-page');
   if (mode === 'lyrics') renderLyrics();
   if (mode === 'queue') renderQueue();
 }
@@ -227,6 +228,7 @@ export function close() {
   np.setAttribute('aria-hidden', 'true');
   np.classList.remove('open');
   app.classList.remove('np-open');
+  document.documentElement.classList.remove('np-page');
   np.querySelector('.np-inner').style.transform = '';
 }
 
@@ -269,6 +271,7 @@ async function onTrack(e) {
   const c = cols || ['hsl(240 10% 22%)', 'hsl(240 8% 30%)', 'hsl(240 10% 18%)', 'hsl(240 8% 26%)'];
   c.forEach((col, i) => bg.style.setProperty(`--c${i + 1}`, col));
   document.querySelector('meta[name="theme-color"]:not([media])')?.setAttribute('content', c[0]);
+  document.documentElement.style.setProperty('--np-bottom', c[3]);
 
   lyricsState = null;
   if (mode === 'lyrics') renderLyrics();

@@ -47,15 +47,25 @@ async function store(name, mode = 'readonly') {
   return db.transaction(name, mode).objectStore(name);
 }
 
+// Every write is announced here (sync.js listens to send changes upstream).
+export const changes = new EventTarget();
+const announce = (store, op, key) => changes.dispatchEvent(new CustomEvent('change', { detail: { store, op, key } }));
+
 export const db = {
   async get(name, key) { return wrap((await store(name)).get(key)); },
   async all(name) { return wrap((await store(name)).getAll()); },
   async keys(name) { return wrap((await store(name)).getAllKeys()); },
   async put(name, value, key) {
     const s = await store(name, 'readwrite');
-    return wrap(key === undefined ? s.put(value) : s.put(value, key));
+    const r = await wrap(key === undefined ? s.put(value) : s.put(value, key));
+    announce(name, 'put', key ?? value?.id ?? value?.key);
+    return r;
   },
-  async del(name, key) { return wrap((await store(name, 'readwrite')).delete(key)); },
+  async del(name, key) {
+    const r = await wrap((await store(name, 'readwrite')).delete(key));
+    announce(name, 'del', key);
+    return r;
+  },
   async kvGet(key, fallback) {
     const v = await db.get('kv', key);
     return v === undefined ? fallback : v;

@@ -517,6 +517,46 @@ def yt_audio(vid):
 CHUNK = 1 << 20
 
 
+# ---- Library sync ----------------------------------------------------------------------------
+# One JSON document per GitHub account: favourites, playlists, saved
+# collections, followed artists, history and which songs were downloaded.
+# Clients merge record by record before they write, so the server only keeps
+# the latest document (and the one before it, as a safety copy).
+
+SYNC_DIR = os.path.join(CERT_DIR, "sync")
+SYNC_MAX = 16 << 20
+_sync_lock = threading.Lock()
+
+
+def sync_path(user, suffix=""):
+    return os.path.join(SYNC_DIR, f"{int(user['id'])}{suffix}.json")
+
+
+def sync_get(user):
+    try:
+        with open(sync_path(user), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"rev": 0, "data": None}
+
+
+def sync_put(user, body):
+    doc = json.loads(body)
+    if not isinstance(doc, dict) or not isinstance(doc.get("data"), dict):
+        raise HttpError(400, "bad_body", "Expected {data: {...}}")
+    os.makedirs(SYNC_DIR, mode=0o700, exist_ok=True)
+    with _sync_lock:
+        rev = sync_get(user).get("rev", 0) + 1
+        out = {"rev": rev, "at": int(time.time() * 1000), "data": doc["data"]}
+        path, tmp = sync_path(user), sync_path(user, ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False)
+        if os.path.exists(path):
+            os.replace(path, sync_path(user, ".prev"))
+        os.replace(tmp, path)
+    return {"rev": rev}
+
+
 # ---- Bilibili downloads ----------------------------------------------------------------------
 # Bilibili's CDN refuses (403) any request that carries a web page's Origin
 # header, and any open-ended Range. fetch() always sends Origin, so the app
@@ -568,7 +608,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "")
         self.send_header("Access-Control-Allow-Origin", origin if origin in ALLOWED_ORIGINS else ALLOWED_ORIGINS[0])
         self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Vary", "Origin")
@@ -581,6 +621,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        path = urllib.parse.urlsplit(self.path).path
+        try:
+            user = authenticate(self.headers)
+            if path != "/sync":
+                raise HttpError(404, "not_found", "No such route")
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > SYNC_MAX:
+                raise HttpError(413, "too_large", "Library document too large")
+            return self.send(200, sync_put(user, self.rfile.read(n)))
+        except HttpError as e:
+            self.send(e.status, {"error": e.code, "message": e.message})
+        except Exception as e:
+            self.send(400, {"error": "bad_body", "message": str(e)})
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -611,6 +666,8 @@ class Handler(BaseHTTPRequestHandler):
             user = authenticate(self.headers)
             if path == "/auth/me":
                 return self.send(200, user)
+            if path == "/sync":
+                return self.send(200, sync_get(user))
             if path == "/bili/search":
                 key = f"s:{q.get('q', '')}:{q.get('page', '1')}"
                 return self.send(200, cached(key, 600, lambda: bili_search(q.get("q", ""), q.get("page", "1"))))

@@ -63,10 +63,18 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body {
-  margin: 0; height: 100%; background: var(--bg); color: var(--label);
+  margin: 0; height: 100%; background: var(--page-bg, var(--bg)); color: var(--label);
   font-family: var(--font); font-size: 17px; line-height: 1.29; letter-spacing: -.41px;
   -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%;
 }
+/* iOS 26-27 home-screen apps can leave a strip at the bottom that the page
+   cannot draw into (WebKit bug 301994); iOS fills it with the page
+   background. While Now Playing is open the background takes the colour of
+   the sheet's lower edge, so the strip reads as part of it. */
+html.np-page { --page-bg: color-mix(in srgb, var(--np-bottom, #222) 84%, #000); }
+/* In that state the web view already ends above the home indicator, so the
+   bottom safe-area padding would only lift the controls further. */
+html.short-vp { --sa-bottom: 0px; }
 body { position: fixed; inset: 0; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea { -webkit-user-select: text; user-select: text; font: inherit; color: inherit; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; letter-spacing: inherit; }

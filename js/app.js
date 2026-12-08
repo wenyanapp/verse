@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { db } from './db.js';
 import { initLibrary, bus as libBus } from './library.js';
+import { startSync } from './sync.js';
 import * as P from './player.js';
 import * as V from './views.js';
 import { initNowPlaying, open as openNowPlaying, close as closeNowPlaying, isNowPlayingOpen } from './nowplaying.js';
@@ -37,6 +38,14 @@ const stacks = {};   // tab id -> [{ el, cleanup, page }]
 let activeTab = 'home';
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 if (standalone) document.documentElement.classList.add('standalone');
+// Detect iOS's short home-screen viewport (WebKit bug 301994): the page ends
+// well above the screen's bottom edge. See html.short-vp in app.css.
+function checkViewport() {
+  const full = matchMedia('(orientation: portrait)').matches ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  document.documentElement.classList.toggle('short-vp', standalone && full - innerHeight > 20);
+}
+checkViewport();
+addEventListener('resize', checkViewport);
 
 // ---- Page object -----------------------------------------------------------------------
 
@@ -425,6 +434,7 @@ async function boot() {
 
   await initLibrary();
   libBus.addEventListener('download-error', () => toast(t('downloadFailed'), 'offline'));
+  libBus.addEventListener('restore-downloads', (e) => toast(t('restoringDownloads', e.detail.n), 'download'));
   for (const id of ['home', 'browse', 'library', 'search']) {
     stacks[id] = [];
     tabsEl.appendChild(h(`<div class="stack ${id === activeTab ? 'active' : ''}" data-tab="${id}"></div>`));
@@ -434,6 +444,7 @@ async function boot() {
   await Promise.all(['home', 'browse', 'library', 'search'].map((id) => nav.push(id, {}, { tab: id, animate: false })));
   installHint();
   P.restore().catch(() => {});
+  startSync();
 
   addEventListener('offline', () => { app.classList.add('is-offline'); toast(t('offline'), 'offline'); });
   addEventListener('online', () => { app.classList.remove('is-offline'); nav.refreshRoots(); });

@@ -40,6 +40,12 @@ account (ids in `worker/wrangler.jsonc` and `relay/verse_relay.py`).
   from Pages at `https://<office-pc>.ts.net:8790/verse/`: that is the copy to
   use (and add to the Home Screen) for Bilibili. It follows each Pages deploy;
   only `relay/verse_relay.py` changes need copying to the office PC.
+- Library sync: iOS deletes a Home Screen app's storage with the app, so
+  favourites, playlists, saved items, history, settings and the list of
+  downloaded songs are kept on the relay too (`GET/POST /sync`, one JSON file
+  per GitHub account in `~/.local/share/verse-relay/sync/`, plus the previous
+  version). `js/sync.js` merges record by record; a fresh install gets its
+  library back and downloads its songs again.
 
 ## Layout
 
@@ -56,6 +62,7 @@ Plain ES modules, no build step.
 | `js/api.js` | Audius + LRCLIB clients and normalisation |
 | `js/bili.js` | Bilibili client (via the relay), parts → album tracks |
 | `js/yt.js` | YouTube Music client (via the relay): search, albums, radio, streams |
+| `js/sync.js` | library sync with the relay, download restore after a reinstall |
 | `js/auth.js` | GitHub Device Flow sign-in, authenticated backend fetch |
 | `js/config.js` | Worker and relay URLs |
 | `sw.js` | shell precache, catalog network-first, artwork cache-first |

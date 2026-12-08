@@ -18,6 +18,7 @@ const downloading = new Map(); // id -> progress 0..1
 
 export async function initLibrary() {
   const [tracks, audioKeys, saved] = await Promise.all([db.all('tracks'), db.keys('audio'), db.keys('saved')]);
+  liked.clear(); savedKeys.clear(); downloaded.clear();
   for (const t of tracks) if (t.liked) liked.add(t.id);
   for (const k of audioKeys) downloaded.add(k);
   for (const k of saved) savedKeys.add(k);
@@ -31,9 +32,15 @@ const strip = (t) => ({
 
 async function upsertTrack(t, patch = {}) {
   const prev = (await db.get('tracks', t.id)) || { ...strip(t), added: Date.now() };
-  const next = { ...prev, ...strip(t), ...patch };
+  const next = { ...prev, ...strip(t), ...patch, mt: Date.now() };
   await db.put('tracks', next);
   return next;
+}
+
+// After a sync wrote into the stores: refresh the in-memory sets and every view.
+export async function reloadFromStore() {
+  await initLibrary();
+  for (const what of ['liked', 'playlists', 'saved', 'recent', 'downloads']) emit('change', { what });
 }
 
 // ---- Favourites --------------------------------------------------------------
@@ -188,6 +195,8 @@ export async function removeDownload(id) {
   await db.del('audio', id);
   await db.del('art', id);
   downloaded.delete(id);
+  const t = await db.get('tracks', id);
+  if (t) await db.put('tracks', { ...t, downloadedAt: 0, mt: Date.now() });
   emit('change', { what: 'downloads', id });
 }
 

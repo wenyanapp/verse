@@ -6,7 +6,7 @@
 // VERSION is stamped by build.sh from a hash of the shell files. Deploy only
 // after running it, or devices keep the previous build.
 
-const VERSION = 'cef3f74ade';
+const VERSION = 'c650a65d22';
 const SHELL = `verse-shell-${VERSION}`;
 const API = 'verse-api';
 const IMG = 'verse-img';
@@ -15,7 +15,7 @@ const KEEP = [SHELL, API, IMG];
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/api.js', 'js/db.js', 'js/i18n.js', 'js/icons.js', 'js/library.js',
-  'js/nowplaying.js', 'js/player.js', 'js/ui.js', 'js/views.js', 'js/auth.js', 'js/bili.js', 'js/yt.js', 'js/config.js',
+  'js/nowplaying.js', 'js/player.js', 'js/ui.js', 'js/views.js', 'js/auth.js', 'js/bili.js', 'js/yt.js', 'js/sync.js', 'js/config.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
