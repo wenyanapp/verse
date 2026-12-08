@@ -545,7 +545,12 @@ export async function library(page, _p, nav) {
     { icon: 'plus', action: () => newPlaylistSheet([], (pl) => nav.push('localPlaylist', { id: pl.id })) },
     { icon: 'person', action: (b) => {
       const u = currentUser();
-      menu(b, [[{ label: t('signOut'), icon: 'close', destructive: true, action: () => signOut() }]], {
+      const xf = P.getCrossfade();
+      const fadeLabel = (n) => (n ? t('secondsN', n) : t('off'));
+      menu(b, [[{ label: t('crossfadeOf', fadeLabel(xf)), icon: 'chevronRight', action: () => menu(b, [[0, 3, 6, 9, 12].map((n) => ({
+        label: fadeLabel(n), icon: n === xf ? 'check' : null, action: () => P.setCrossfade(n),
+      }))], { header: `<div class="menu-head"><div><div class="menu-head-t">${esc(t('crossfade'))}</div></div></div>` }) }],
+      [{ label: t('signOut'), icon: 'close', destructive: true, action: () => signOut() }]], {
         header: `<div class="menu-head">${u?.avatar ? `<img class="avatar" src="${esc(u.avatar)}" alt="">` : ''}<div><div class="menu-head-t">${esc(u?.name || '')}</div><div class="menu-head-s">@${esc(u?.login || '')}</div></div></div>`,
       });
     } },

@@ -13,7 +13,7 @@ import { RELAY, onMirror } from './config.js';
 import { db, changes } from './db.js';
 import * as lib from './library.js';
 
-const PREFS = ['recent', 'searches', 'feedSource', 'ytRegion', 'searchSource'];
+const PREFS = ['recent', 'searches', 'feedSource', 'ytRegion', 'searchSource', 'crossfade'];
 const TOMB_DAYS = 180;
 
 let applying = false;   // writes made by a merge are not local edits

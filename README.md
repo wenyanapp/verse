@@ -19,6 +19,22 @@ Live: https://wenyanapp.github.io/verse/
   ranges, waiting for the URL's `available_at`).
 - **Lyrics**: [LRCLIB](https://lrclib.net), synced LRC when available.
 
+YouTube's m4a files are fragmented but still give the full length in the
+track's `mdhd` box, and Apple's decoder adds the two: the song reports twice
+its length and plays silence after the music. The relay zeroes that field in
+what it serves, and `library.js` repairs songs saved before that.
+
+## Crossfade
+
+Songs fade into each other (Library > account menu > Crossfade, 6 s by
+default; not between songs of the same album, which still run gaplessly). The
+next song loads in a second `<audio>` element. iOS ignores `<audio>.volume`,
+so both elements feed Web Audio gain nodes; iOS interrupts the AudioContext
+when the app goes to the background, and `player.js` resumes it at once,
+which keeps it running in the native shell. In an iOS Home Screen web app it
+is off by default. With the graph on, every source must allow CORS, so
+Bilibili then plays through the relay (`/bili/stream`) instead of its CDN.
+
 ## Backend
 
 The app is private: it opens only after a GitHub sign-in by an allowed

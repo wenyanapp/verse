@@ -207,7 +207,49 @@ export async function downloadedTracks() {
 }
 
 export async function audioBlob(id) {
-  return downloaded.has(id) ? (await db.get('audio', id))?.blob : null;
+  const rec = downloaded.has(id) ? await db.get('audio', id) : null;
+  if (!rec?.blob) return null;
+  const fixed = await fixFragmentedDuration(rec.blob);
+  if (fixed !== rec.blob) await db.put('audio', { ...rec, blob: fixed });
+  return fixed;
+}
+
+// YouTube's m4a files are fragmented yet keep the full length in the track's
+// mdhd box. Apple's decoder adds that to the fragments' length, so the song
+// reports twice its length and plays that much silence after the music. The
+// relay zeroes the field in what it serves; songs saved before that are
+// repaired here, once, on first play.
+async function fixFragmentedDuration(blob) {
+  const head = new Uint8Array(await blob.slice(0, 16384).arrayBuffer());
+  const dv = new DataView(head.buffer);
+  const tag = (o) => String.fromCharCode(head[o + 4], head[o + 5], head[o + 6], head[o + 7]);
+  const boxes = function* (off, end) {
+    while (off + 8 <= end) {
+      const size = dv.getUint32(off);
+      if (size < 8 || off + size > end) return;
+      yield [tag(off), off + 8, off + size];
+      off += size;
+    }
+  };
+  for (const [k, b, e] of boxes(0, head.length)) {
+    if (k !== 'moov') continue;
+    const kids = [...boxes(b, e)];
+    if (!kids.some(([k2]) => k2 === 'mvex')) return blob;
+    for (const [k2, b2, e2] of kids) {
+      if (k2 !== 'trak') continue;
+      for (const [k3, b3, e3] of boxes(b2, e2)) {
+        if (k3 !== 'mdia') continue;
+        for (const [k4, b4, e4] of boxes(b3, e3)) {
+          if (k4 !== 'mdhd') continue;
+          const [off, n] = head[b4] === 1 ? [b4 + 24, 8] : [b4 + 16, 4];
+          if (off + n > e4 || head.subarray(off, off + n).every((x) => !x)) return blob;
+          head.fill(0, off, off + n);
+          return new Blob([head, blob.slice(head.length)], { type: blob.type });
+        }
+      }
+    }
+  }
+  return blob;
 }
 
 const artUrls = new Map();

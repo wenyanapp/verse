@@ -40,6 +40,7 @@ import os
 import re
 import secrets
 import ssl
+import struct
 import subprocess
 import threading
 import time
@@ -517,6 +518,57 @@ def yt_audio(vid):
 CHUNK = 1 << 20
 
 
+# ---- Fragmented MP4 duration fix -------------------------------------------------------------
+# YouTube's m4a files are fragmented and still give the track's full length in
+# its mdhd box. Apple's decoder (Safari, iOS WebKit) adds that to the length of
+# the fragments, so a 4-minute song reports 8 minutes and plays 4 minutes of
+# silence after the music. Bilibili's files carry 0 there and play correctly.
+# The stream handler zeroes that field in the bytes it relays.
+
+def mdhd_duration_field(head):
+    """(offset, length) of a fragmented file's non-zero mdhd duration, else None."""
+    def boxes(off, end):
+        while off + 8 <= end:
+            size, kind = struct.unpack(">I4s", head[off:off + 8])
+            hdr = 8
+            if size == 1 and off + 16 <= end:
+                size, hdr = struct.unpack(">Q", head[off + 8:off + 16])[0], 16
+            if size < hdr or off + size > end:
+                return
+            yield kind, off + hdr, off + size
+            off += size
+    for kind, body, end in boxes(0, len(head)):
+        if kind != b"moov":
+            continue
+        children = list(boxes(body, end))
+        if not any(k == b"mvex" for k, _, _ in children):
+            return None
+        for k, b, e in children:
+            if k != b"trak":
+                continue
+            for k2, b2, e2 in boxes(b, e):
+                if k2 != b"mdia":
+                    continue
+                for k3, b3, e3 in boxes(b2, e2):
+                    if k3 == b"mdhd" and b3 < e3:
+                        off, n = (b3 + 24, 8) if head[b3] == 1 else (b3 + 16, 4)
+                        return (off, n) if off + n <= e3 and any(head[off:off + n]) else None
+    return None
+
+
+_fixes = {}
+
+
+def duration_fix(key, url, size, headers=None):
+    if key not in _fixes:
+        try:
+            with upstream_get(url, 0, min(size, 16384) - 1, headers) as res:
+                _fixes[key] = mdhd_duration_field(res.read())
+        except Exception:
+            return None  # serve unpatched rather than fail; try again next request
+    return _fixes[key]
+
+
 # ---- Library sync ----------------------------------------------------------------------------
 # One JSON document per GitHub account: favourites, playlists, saved
 # collections, followed artists, history and which songs were downloaded.
@@ -762,6 +814,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.send_header("Cache-Control", "private, max-age=3600")
         self.end_headers()
+        fix = duration_fix(vid, url, size, headers) if start < 16384 else None
         pos, retried = start, False
         while pos <= end:
             stop = min(pos + CHUNK - 1, end)
@@ -779,6 +832,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if not data:
                 return
+            if fix and pos < fix[0] + fix[1] and fix[0] < pos + len(data):
+                data = bytearray(data)
+                for i in range(max(fix[0], pos), min(fix[0] + fix[1], pos + len(data))):
+                    data[i - pos] = 0
             try:
                 self.wfile.write(data)
             except (BrokenPipeError, ConnectionResetError):
