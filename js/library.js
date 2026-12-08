@@ -147,7 +147,9 @@ export async function download(t) {
   emit('download', { id: t.id, p: 0 });
   try {
     const url = bili.isBili(t) ? await bili.streamUrl(t) : yt.isYt(t) ? await yt.streamUrl(t) : api.streamUrl(t.id);
-    const res = await fetch(url, { referrerPolicy: 'no-referrer' });
+    // Bilibili's CDN answers "Access Denied" to a request without a Range
+    // header (the player always sends one); ask for the whole file as a range.
+    const res = await fetch(url, { referrerPolicy: 'no-referrer', ...(bili.isBili(t) ? { headers: { Range: 'bytes=0-' } } : {}) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const total = +res.headers.get('content-length') || 0;
     const reader = res.body.getReader();

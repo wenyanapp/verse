@@ -4,7 +4,7 @@
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { db } from './db.js';
-import { initLibrary } from './library.js';
+import { initLibrary, bus as libBus } from './library.js';
 import * as P from './player.js';
 import * as V from './views.js';
 import { initNowPlaying, open as openNowPlaying, close as closeNowPlaying, isNowPlayingOpen } from './nowplaying.js';
@@ -307,6 +307,7 @@ async function boot() {
   if (navigator.onLine) backend('/auth/me').catch(() => {});
 
   await initLibrary();
+  libBus.addEventListener('download-error', () => toast(t('downloadFailed'), 'offline'));
   for (const id of ['home', 'browse', 'library', 'search']) {
     stacks[id] = [];
     tabsEl.appendChild(h(`<div class="stack ${id === activeTab ? 'active' : ''}" data-tab="${id}"></div>`));
