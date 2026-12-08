@@ -495,13 +495,13 @@ def wait_until(t):
         time.sleep(min(delay, 15))
 
 
-def upstream_get(url, start, end):
-    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Range": f"bytes={start}-{end}"})
+def upstream_get(url, start, end, headers=None):
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, **(headers or {}), "Range": f"bytes={start}-{end}"})
     return urllib.request.urlopen(req, timeout=20)
 
 
-def upstream_size(url):
-    with upstream_get(url, 0, 0) as res:
+def upstream_size(url, headers=None):
+    with upstream_get(url, 0, 0, headers) as res:
         m = re.search(r"/(\d+)$", res.headers.get("Content-Range", ""))
         return int(m.group(1)) if m else 0
 
@@ -515,6 +515,47 @@ def yt_audio(vid):
 
 
 CHUNK = 1 << 20
+
+
+# ---- Bilibili downloads ----------------------------------------------------------------------
+# Bilibili's CDN refuses (403) any request that carries a web page's Origin
+# header, and any open-ended Range. fetch() always sends Origin, so the app
+# cannot download from the CDN itself (playback works: <audio> sends none).
+# Downloads come through here instead, in bounded 1 MB ranges.
+
+BILI_ID = re.compile(r"^(BV[0-9A-Za-z]{10})_(\d{1,15})$")
+BILI_CDN_HEADERS = {"Referer": "https://www.bilibili.com/"}
+
+
+def bili_resolve(bvid, cid, force=False):
+    key = f"bv:{bvid}:{cid}"
+    with _resolve_lock:
+        hit = _resolved.get(key)
+    if hit and not force and hit[2] - 600 > time.time():
+        return hit
+    a = bili_audio(bvid, cid)
+    last = None
+    for url in [a["url"], *a["backups"]]:
+        try:
+            size = upstream_size(url, BILI_CDN_HEADERS)
+        except Exception as e:  # try the next mirror
+            last = e
+            continue
+        if size:
+            hit = (url, size, a["expires"] // 1000, 0)
+            with _resolve_lock:
+                _resolved[key] = hit
+            return hit
+    raise HttpError(502, "no_stream", f"No reachable Bilibili mirror ({last})")
+
+
+def bili_download(bvid, cid):
+    sid = f"{bvid}_{cid}"
+    if not BILI_ID.match(sid):
+        raise HttpError(400, "bad_id", "Bad video id")
+    bili_resolve(bvid, cid)
+    exp = int(time.time()) + 6 * 3600
+    return {"url": f"/bili/stream/{sid}.m4a?exp={exp}&sig={sign(sid, exp)}", "kind": "m4a", "expires": exp * 1000}
 
 
 # ---- HTTP --------------------------------------------------------------------------------------
@@ -558,7 +599,12 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith(APP_PREFIX):
             return self.mirror(path[len(APP_PREFIX):])
         if path.startswith("/yt/stream/"):
-            return self.yt_stream(path[len("/yt/stream/"):].removesuffix(".m4a"), q)
+            vid = path[len("/yt/stream/"):].removesuffix(".m4a")
+            return self.stream(vid, q, VIDEO_ID.match(vid), lambda force=False: yt_resolve(vid, force))
+        if path.startswith("/bili/stream/"):
+            sid = path[len("/bili/stream/"):].removesuffix(".m4a")
+            m = BILI_ID.match(sid)
+            return self.stream(sid, q, m, lambda force=False: bili_resolve(m.group(1), m.group(2), force), BILI_CDN_HEADERS)
         try:
             if path == "/health":
                 return self.send(200, {"ok": True})
@@ -573,6 +619,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/bili/space":
                 mid = str(int(q.get("mid", "0")))
                 return self.send(200, cached(f"u:{mid}", 1800, lambda: bili_space(mid)))
+            if path == "/bili/download":
+                return self.send(200, bili_download(q.get("bvid", ""), q.get("cid", "")))
             if path == "/bili/audio":
                 return self.send(200, bili_audio(q.get("bvid"), q.get("cid"), mp4=bool(q.get("mp4"))))
             hl = "zh" if q.get("hl") == "zh" else "en"
@@ -622,16 +670,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def yt_stream(self, vid, q):
+    def stream(self, vid, q, valid, resolve, headers=None):
         """Signed link → the audio bytes, honouring Range, fetched upstream in 1 MB pieces."""
         try:
             exp = int(q.get("exp", "0"))
         except ValueError:
             exp = 0
-        if not VIDEO_ID.match(vid) or exp < time.time() or not hmac.compare_digest(q.get("sig", ""), sign(vid, exp)):
+        if not valid or exp < time.time() or not hmac.compare_digest(q.get("sig", ""), sign(vid, exp)):
             return self.send(403, {"error": "bad_link"})
         try:
-            url, size, _, available_at = yt_resolve(vid)
+            url, size, _, available_at = resolve()
             wait_until(available_at)
         except Exception as e:
             return self.send(502, {"error": "upstream", "message": str(e)})
@@ -661,12 +709,12 @@ class Handler(BaseHTTPRequestHandler):
         while pos <= end:
             stop = min(pos + CHUNK - 1, end)
             try:
-                with upstream_get(url, pos, stop) as res:
+                with upstream_get(url, pos, stop, headers) as res:
                     data = res.read()
             except urllib.error.HTTPError as e:
                 if e.code == 403 and not retried:  # link expired or rotated: resolve again once
                     retried = True
-                    url, _, _, available_at = yt_resolve(vid, force=True)
+                    url, _, _, available_at = resolve(force=True)
                     wait_until(available_at)
                     continue
                 return

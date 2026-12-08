@@ -94,6 +94,14 @@ export async function view(bvid) {
   return { video: v, album: albumOf(v), tracks: v.pages.map((p) => trackOf(v, p)) };
 }
 
+// Downloads come through the relay: Bilibili's CDN refuses any request that
+// carries a web page's Origin header, which fetch() always sends. (Playback
+// is direct: an <audio> element sends none.)
+export async function downloadUrl(t) {
+  const d = await api(`/bili/download?${new URLSearchParams({ bvid: t.bvid, cid: t.cid })}`);
+  return RELAY + d.url;
+}
+
 // Stream URLs expire after about two hours; keep them a little under that.
 const streams = new Map();
 export async function streamUrl(t, { mp4 = false } = {}) {
