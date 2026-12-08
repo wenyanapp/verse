@@ -262,6 +262,13 @@ async function installHint() {
 function registerSW() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').then((reg) => {
+    // An update that finished installing on an earlier visit would otherwise
+    // wait for every window to close, which an iOS Home Screen app rarely
+    // does. At launch nothing is playing yet, so apply it right away.
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      window.__verseUpdate = true;
+      reg.waiting.postMessage('skipWaiting');
+    }
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
       w?.addEventListener('statechange', () => {
